@@ -52,6 +52,7 @@
     const v = value;
     return v.v === CONTRACT_VERSION && typeof v.type === "string";
   }
+  var lookOf = (r) => (r == null ? void 0 : r.look) === "designer" ? "designer" : "repo";
   var isReference = (x) => {
     if (typeof x !== "object" || x === null) return false;
     const r = x;
@@ -69,6 +70,8 @@
         var _a;
         return { nodeId: r.nodeId, name: r.name, takeOnly: (_a = r.takeOnly) != null ? _a : "" };
       }),
+      // Unknown values (a newer plugin's) read as the default rather than failing the whole record.
+      look: lookOf({ look: v.look }),
       updatedAt: typeof v.updatedAt === "string" ? v.updatedAt : ""
     };
   }

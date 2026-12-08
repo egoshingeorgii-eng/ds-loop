@@ -100,13 +100,27 @@ export interface Reference {
   readonly takeOnly: string;
 }
 
+/**
+ * Whose look the v2 keeps (CONTRACT §4a): `repo` — the product's current
+ * component (the default, and what a record without the field means);
+ * `designer` — the designer's component as drawn, the code changes to match.
+ */
+export type RequestLook = 'repo' | 'designer';
+export const REQUEST_LOOKS: readonly RequestLook[] = ['repo', 'designer'];
+
 /** What the designer asked for — on their component, key `request` (CONTRACT §4a). */
 export interface RequestRecord {
   readonly v: 1;
   readonly text: string;
   readonly references: readonly Reference[];
+  /** Absent in records saved before 2026-12-08 → `repo`. */
+  readonly look?: RequestLook;
   readonly updatedAt: string;
 }
+
+/** The record's look, `repo` when it has none. */
+export const lookOf = (r: { readonly look?: RequestLook } | undefined): RequestLook =>
+  r?.look === 'designer' ? 'designer' : 'repo';
 
 const isReference = (x: unknown): x is Reference => {
   if (typeof x !== 'object' || x === null) return false;
@@ -124,15 +138,23 @@ export function readRequestRecord(value: unknown): RequestRecord | undefined {
     v: CONTRACT_VERSION,
     text: v.text,
     references: refs.map((r) => ({ nodeId: r.nodeId, name: r.name, takeOnly: r.takeOnly ?? '' })),
+    // Unknown values (a newer plugin's) read as the default rather than failing the whole record.
+    look: lookOf({ look: v.look as RequestLook | undefined }),
     updatedAt: typeof v.updatedAt === 'string' ? v.updatedAt : '',
   };
 }
 
-export function buildRequest(text: string, references: readonly Reference[], now: Date = new Date()): RequestRecord {
+export function buildRequest(
+  text: string,
+  references: readonly Reference[],
+  look: RequestLook = 'repo',
+  now: Date = new Date()
+): RequestRecord {
   return {
     v: CONTRACT_VERSION,
     text: text.trim(),
     references: references.map((r) => ({ nodeId: r.nodeId, name: r.name, takeOnly: r.takeOnly.trim() })),
+    look,
     updatedAt: now.toISOString(),
   };
 }

@@ -15,6 +15,8 @@ Base sources (starting points; list the version's real files before reading):
 - https://data.jsdelivr.com/v1/packages/npm/sonner@2.0.7?structure=flat
 Note: shadcn’s toast is Sonner: it wraps the third-party sonner package, not Base UI. Base UI’s own Toast (@base-ui/react/toast) is the other option.
 
+Look: the code's — keep our repo's current look (the base's if the repo has none); the designer's values only where "What I want" asks.
+
 What I want:
 —
 
@@ -24,7 +26,7 @@ References:
 Do:
 1. Read the base (parts, props) at the lockfile version, and our repo's current Toast in packages/ui (its look).
 2. Build "Toast · v2" in free space inside the designer's section: structure from the base,
-   look from the repo's component as this file's variables (the designer's look where "What I want" asks for it),
+   look from the repo's component as this file's variables (the designer's look only where "What I want" asks for it),
    the designer's extras kept and marked. The v2 is a new node beside the designer's component, never that component
    itself (its id differs from the source's); update an existing v2 in place only when it is such a separate node.
 3. Write shared plugin data (namespace "ds_loop"): "draft" and "mapping" on the v2, "board" on the plan board.

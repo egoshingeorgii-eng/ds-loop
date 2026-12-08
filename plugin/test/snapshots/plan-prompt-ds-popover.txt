@@ -14,6 +14,8 @@ Base sources (starting points; list the version's real files before reading):
 - https://cdn.jsdelivr.net/npm/@base-ui/react@1.9.0/popover/index.parts.d.ts
 - https://data.jsdelivr.com/v1/packages/npm/@base-ui/react@1.9.0?structure=flat
 
+Look: the code's — keep our repo's current look (the base's if the repo has none); the designer's values only where "What I want" asks.
+
 What I want:
 Keep my spacing. Close button in the header, top right. Density=Compact — decide if it should stay a popover.
 
@@ -24,7 +26,7 @@ References:
 Do:
 1. Read the base (parts, props) at the lockfile version, and our repo's current Popover (find where components live; its look).
 2. Build "Popover · v2" in free space inside the designer's section: structure from the base,
-   look from the repo's component as this file's variables (the designer's look where "What I want" asks for it),
+   look from the repo's component as this file's variables (the designer's look only where "What I want" asks for it),
    the designer's extras kept and marked. The v2 is a new node beside the designer's component, never that component
    itself (its id differs from the source's); update an existing v2 in place only when it is such a separate node.
 3. Write shared plugin data (namespace "ds_loop"): "draft" and "mapping" on the v2, "board" on the plan board.
