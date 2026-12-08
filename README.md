@@ -54,7 +54,10 @@ flowchart LR
 5. **Copy the code prompt.** The agent writes the component on the product's
    base library, adds a Storybook page with the variants and five real places
    from the product, and puts Figma and Storybook screenshots side by side in
-   its report.
+   its report. If the product uses Figma Code Connect, the agent finds the
+   current component through it and leaves a `.figma.ts` for the v2, built
+   from the mapping table and checked locally; publishing it is yours, the
+   report gives the command.
 
 The designer's original component is never touched. Everything the agent
 builds sits next to it.
@@ -65,7 +68,7 @@ builds sits next to it.
 | --- | --- |
 | [`plugin/`](plugin/) | The Figma plugin (TypeScript, no framework). Detects the base library, reads its parts and props, builds the plan and code prompts, finds the v2 and its board. Detailed doc: [`plugin/README.md`](plugin/README.md). |
 | [`skill/`](skill/) | The agent skill (`SKILL.md` plus one file per half). Tells the agent how to read sources, draw in Figma through the Figma MCP, write the code and the Storybook page. |
-| [`tools/`](tools/) | `gather.mjs` collects versions, base sources, the product's current component and a usage census into one digest, so a plan run makes a single shell call. `build-helpers.mjs` bundles the Figma drawing helpers. |
+| [`tools/`](tools/) | `gather.mjs` collects versions, base sources, the product's current component and a usage census into one digest, so a plan run makes a single shell call. `build-helpers.mjs` bundles the Figma drawing helpers. `code-connect.mjs` finds the product's Code Connect files and drafts and checks a `.figma.ts` from the mapping table (`node --test tools/code-connect.test.mjs`). |
 | [`CONTRACT.md`](CONTRACT.md) | The data both sides read and write in the Figma file (shared plugin data): the product profile, the request, the v2, the mapping table, the board. Versioned, additive changes only. |
 
 ## Try it
@@ -148,7 +151,9 @@ npm run build   # type check, then dist/code.js and dist/ui.html
 - **Code run.** Works on a branch in the product checkout, writes the
   component in the components folder on the base library, builds a Storybook
   page with an "In context" section of real usages, screenshots Figma and
-  Storybook side by side and reports what differs.
+  Storybook side by side, leaves a Code Connect template for the v2 (read
+  first to find the current component, never published) and reports what
+  differs.
 
 The skill keeps the agent honest: it reads sources at the version in the
 lockfile, never writes to the designer's component, never creates Figma

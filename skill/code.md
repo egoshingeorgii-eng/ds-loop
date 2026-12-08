@@ -1,8 +1,9 @@
 # Code — `[ds-loop v1 · code]`
 
 Write the v2 as code on the project's base, a Storybook page that points at
-the v2 in Figma with an "In context" section of five real places, and put
-Figma and Storybook side by side. **The v2 in Figma is the spec**: layers,
+the v2 in Figma with an "In context" section of five real places, put
+Figma and Storybook side by side, and leave a Code Connect template for the
+v2 behind (never published). **The v2 in Figma is the spec**: layers,
 properties, variables, auto layout, and the mapping on it. Figma is
 read-only in this half.
 
@@ -76,7 +77,9 @@ One read-only `use_figma` (prelude first) returns: `profile`; the v2's
 `draft` and `mapping`; the source's `request`; `H.readback(draftId)`;
 `H.readCompact(v2)` (the spec: one variant per VARIANT value, auto layout,
 bound variable **names**, text and effect styles, property references); the
-board's texts (`board.findAll(n => n.type === 'TEXT').map(t => t.characters)`).
+board's texts (`board.findAll(n => n.type === 'TEXT').map(t => t.characters)`);
+for step 8, the v2's `componentPropertyDefinitions` and
+`await v2.getPublishStatusAsync()`.
 Continue only on `readback.ok`. Variable **values** come from the token cache
 and the app's CSS, not `get_variable_defs`; call it only for a name the cache
 lacks.
@@ -156,6 +159,18 @@ On the agreed branch:
   props you use must exist in **that** version's `.d.ts` (cache
   `base-<pkg>@<v>-<type>.md`; a different version → read per
   `reading-sources.md`, file list first).
+- **Code Connect first — where ours lives.** `node
+  ~/Documents/GitHub/ds-loop/tools/code-connect.mjs find --repo . --node
+  <sourceNodeId> --node <draftNodeId>` (the repo's `.figma.ts` / `.figma.tsx`
+  files whose `url=` points at either node, the setup, where templates sit)
+  and `get_code_connect_map` on the source (fileKey, `sourceNodeId`) — one
+  call each. A match names the old component's file and export: that is
+  "ours" below, not a guess by name; the report says "found via Code Connect
+  (<file>)". It disagrees with the gather digest or the name search (another
+  file or export), or the repo file and Figma's map disagree → name both in
+  the report and ask before writing; never pick one silently. A `source=` path
+  missing at this ref → stale, use discovery, say so. A match on the v2 node
+  is an earlier run's template: step 8 updates it. Keep the output for step 8.
 - **The base's shadcn file** (`base-nova` for Base UI, `new-york-v4` for Radix): how it composes the parts
   (`Portal` → `Positioner` → `Popup` → `Arrow`), `data-slot` names, defaults.
   Structure from here; its look is ignored.
@@ -343,7 +358,80 @@ pnpm --dir apps/storybook exec tsc --noEmit
 Fix what they report in your files. An error in a file you didn't touch is
 not yours — name it and stop.
 
-## 8. Report
+## 8. Code Connect — leave the mapping behind
+
+Code Connect tells Dev Mode (and agents, through the Figma MCP) where the v2
+lives in code and how a caller writes it. Loop writes it from the table;
+**publishing is the designer's own action**.
+
+Load `figma:figma-code-connect` and follow its steps 5–6 (template format,
+property methods, validation, pitfalls); its steps 2–4 are already done here:
+the component is the v2, the code is step 4's file. Only `.figma.ts` templates
+(`figma.code`), never `.figma.tsx` / `figma.connect()` (CLI 2.x reads those
+only to migrate). Where this file and the skill disagree with Figma's
+current docs (`developers.figma.com/docs/code-connect/template-files`), the
+docs win — say so in the report.
+
+1. **Setup** — step 3's `find` output. No `figma.config.json` → skip the
+   rest; the report says what is missing (a `figma.config.json` whose
+   `codeConnect.include` covers `*.figma.ts`, with `label` and `language`;
+   `@figma/code-connect` as a dev dependency). Never scaffold it unasked.
+2. **Place** — a template already on the v2 node → update that file.
+   Otherwise the repo's convention: templates next to their sources
+   (`convention.nextToSource`) → `<Type>V2.figma.ts` next to `<Type>V2.tsx`;
+   in a folder (`convention.dirs`) → there. The path must match the config's
+   `include` (the script warns); no match → report it, don't edit the config.
+   The old component's Code Connect file stays as it is.
+3. **Draft** — save step 1's `mapping` and `componentPropertyDefinitions` to
+   `.scratch/ds-loop/<type-kebab>/mapping.json` and `props.json`, then
+
+   ```bash
+   node ~/Documents/GitHub/ds-loop/tools/code-connect.mjs template \
+     --mapping .scratch/ds-loop/<type-kebab>/mapping.json --props .scratch/ds-loop/<type-kebab>/props.json \
+     --url "<the v2's Link from the prompt>" --component <Type>V2 --source <repo path of <Type>V2.tsx> \
+     --import '<the import a caller writes, as the Storybook page does>' \
+     --out <path from 2> --config <figma.config.json>
+   ```
+
+   It writes the header (`url` = the v2, not the designer's component), every
+   property with its method, every VARIANT value mapped (base spelling
+   guessed, `Top` → `top`: check against the prop's type), props grouped by
+   the base part in `on`, and leaves `example` as `TODO(ds-loop)`. Each `!`
+   line is a fix or a report line. On an update, keep what still holds of the
+   old file's example and say what changed.
+4. **Example, by hand** — as a caller writes the v2: our exported parts, each
+   group on the exported part that wraps its base part (Positioner props →
+   `<Type>V2Content`), children in place, a part behind a BOOLEAN only when
+   on, `extension` props on our wrapper. Every attribute exists on that
+   part's props in step 4's file; a Figma property with no prop stays out and
+   is listed. Remove the TODO.
+5. **Check** — `node ~/Documents/GitHub/ds-loop/tools/code-connect.mjs check
+   <file> --props <props.json>` (offline: format, header, names, every
+   VARIANT value). When the repo declares `@figma/code-connect`, preview from
+   the config's folder: `pnpm --dir <config folder> exec figma connect
+   preview <file> --inspect` (properties as the CLI reads them), then
+   without `--inspect` (the snippets Dev Mode would show). Preview asks for a
+   token or the network and has none → "preview not run: <its message>";
+   never ask for a token in chat, never read `.env`. No CLI in the repo → no
+   `npx` download; report the command. Format the file (one call); the
+   repo's tsc failing on `'figma'` → how existing templates are typed
+   (`@figma/code-connect/figma-types`), a report line, no tsconfig change.
+6. **Never publish** — no `figma connect publish` (`--dry-run` included) or
+   `unpublish`, no `add_code_connect_map` / `send_code_connect_mappings`. The
+   file is committed with the component (step 2's OK).
+
+The report gets one **Code Connect** line: found by the import (step 3) or
+not; the file written or updated; check and preview results; the v2's
+publish status (`UNPUBLISHED` → Code Connect links only components published
+to a team library: publish it first); and the designer's command — from the
+config's folder, with `FIGMA_ACCESS_TOKEN` set (a personal access token with
+Code Connect: Write and File content: Read): `pnpm exec figma connect
+publish`. It publishes every template under that config, not only this one.
+
+Done when the template passes `check` (and preview, where it runs), or the
+report says why there is none.
+
+## 9. Report
 
 One short message, in the designer's language:
 1. **Where**: folder, branch, files (links), committed or not.
