@@ -167,6 +167,22 @@ The skill keeps the agent honest: it reads sources at the version in the
 lockfile, never writes to the designer's component, never creates Figma
 files, and asks instead of inventing a convention it could not find.
 
+## Optional: Figma Console MCP
+
+DS Loop does not rebuild design-system audits. If
+[Figma Console MCP](https://github.com/southleft/figma-console-mcp) (MIT) is
+connected as the `figma-console` server, the agent calls its ready-made checks;
+without it nothing changes.
+
+| Run | Check | What the designer sees |
+| --- | --- | --- |
+| Plan | `figma_audit_adherence` on the v2, read-only | A **Console findings** card on the plan board: values not bound to variables, hand-built look-alikes of library components. Nothing is fixed for you; each line is yours to decide. |
+| Code | `figma_audit_code_adherence` on the files the run wrote | Errors (hardcoded colors and spacing, unknown tokens, hand-built copies of existing components) are fixed before the report, at most two rounds. The report lists the warnings with the score and pass/fail. |
+
+No Console: the plan skips it silently, the code report says "Console
+adherence: skipped (not connected)". Neither check writes to Figma or
+publishes Code Connect.
+
 ## Status and limitations
 
 This is a working prototype, built and tested against a private design

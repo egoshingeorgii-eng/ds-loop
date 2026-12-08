@@ -6,7 +6,7 @@ line points at a node (the source, the v2, a reference), make the phrase a
 hyperlink to it (`setRangeHyperlink(start, end, { type: 'NODE', value: id })`)
 instead of naming it by id.
 
-## Content — six cards, in this order (seven with `Result: update the existing one`)
+## Content — six cards, in this order (seven with `Result: update the existing one`, one more with Console findings)
 
 1. **Header** — title `<sourceName> · v2 — plan`; one line: "Structure:
    <base label> <version> · Look: <repo component path | your component> ·
@@ -54,6 +54,14 @@ instead of naming it by id.
    `<id>`** — breaking, needs your OK · <what callers must change> · <n>
    sites (<one file>) → <recommended answer>". Nothing changes for callers →
    "The API stays as it is: callers need no change."
+8. **Console findings** — only when Figma Console MCP is connected and its
+   read-only audit of the v2 found something (`plan.md` step 9b); otherwise no
+   card. One line: "Console audit of the v2: score <n>/100 · <pass|fail> ·
+   <N> findings". Then one line per group: "**C<n> · <kind>** — <count>, e.g.
+   [<layer>](#node-id) · <what is off> → <recommended answer>" (kinds: *value
+   not bound to a variable*, *hand-built look-alike of <library component>*,
+   *hand-drawn vector*, *instance override*). The designer answers per line:
+   fix in Figma, or keep. Nothing here is changed by the agent.
 
 ## Layout — `H.board` draws it
 

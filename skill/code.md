@@ -469,6 +469,54 @@ publish`. It publishes every template under that config, not only this one.
 Done when the template passes `check` (and preview, where it runs), or the
 report says why there is none.
 
+## 8a. Console adherence audit — optional
+
+An extra check by [Figma Console MCP](https://github.com/southleft/figma-console-mcp)
+(the `figma-console` server). DS Loop does not rebuild it: it calls it when
+it is there. It runs for both paths (a new `<Type>V2` and
+[Update the existing one](#update-the-existing-one)), after steps 7–8 and the
+update path's checks, before the report. **It only reads local files; it never
+writes to Figma and never publishes Code Connect.**
+
+1. **Is Console there?** The tool list (or `ToolSearch "figma-console"`) has
+   `figma_enable_toolsets` and `figma_audit_code_adherence`. Neither → no
+   call, the report gets one line, **"Console adherence: skipped (not
+   connected)"**, done. The same line when a call fails because the server is
+   not connected.
+2. **Switch on its code audit** — `figma_enable_toolsets({ toolsets:
+   ["parity"] })`. If the new tools do not show in the list, call them through
+   `figma_call({ tool: "figma_audit_code_adherence", arguments: "<JSON>" })`.
+3. **Audit the files this run wrote or changed** — component, Storybook page,
+   call sites migrated; not `.figma.ts`, not files it did not touch:
+
+   ```
+   figma_audit_code_adherence({
+     files: ["<absolute path>", …],
+     designSystem: {
+       packages: ["<import source of the components package, as the story writes it>"],
+       componentsDir: "<absolute path of profile.componentsPath>",
+       tokensPath: "<absolute path of the app CSS from step 0>"
+     }
+   })
+   ```
+
+   Static and deterministic: hardcoded colors and spacing, Tailwind arbitrary
+   values (`bg-[#fff]`, `p-[13px]`), inline styles, unknown tokens (needs
+   `tokensPath`), hand-built copies of components the system already has. It
+   returns `componentCoverage`, `tokenCoverage`, a 0–100 score, pass/fail
+   (`minScore` 90; any error fails) and `file:line` per finding.
+4. **Errors in our files are fixed before the report** — at most **two
+   rounds**: fix, re-run steps 3 and, if you edited, step 7's format and lint
+   on the touched files. An error left after round two, or in a file you did
+   not touch, goes into the report as it is. A value the v2 itself fixes
+   (a token the Figma variable has no code twin for) is a *mismatch*, not a
+   code fix: report it per step 9 item 7.
+5. **Warnings are not fixed** — they go into the report as a short list (one
+   line each: `file:line · what`), at most eight, the rest as a count.
+
+The report gets one **Console adherence** line: score, pass/fail, `N errors
+fixed / left`, then the warnings list — or the "skipped" line from step 1.
+
 ## 9. Report
 
 One short message, in the designer's language:
@@ -486,6 +534,8 @@ One short message, in the designer's language:
    Prompt: plan fixes it), or *the skill* (name the rule). Plus prompt-vs-file
    differences.
 8. **For callers of the old component**: the renames, "not migrated".
+9. **Console adherence** (step 8a): score, pass/fail, the warnings — or
+   "Console adherence: skipped (not connected)".
 
 Then ask for the next step: commit on this branch (with OK), change
 something, or swap an in-context place.
@@ -548,6 +598,10 @@ mapping), post them in chat and wait for the OK before writing.
    (approved but not made) → say why it was not needed. `note` lines (an
    added optional prop, a changed default) go in the report as they are.
 3. **The component's own tests**, if the repo has them — once.
+4. **Console adherence** — optional, step 8a, on ours and every file this run
+   changed (migrated call sites included). In ours, `componentsDir` is where
+   the file lives: a finding that says ours re-implements a component with its
+   own name is noise — name it, don't fix it.
 
 **States (step 5a).** Re-verify every row against the updated file, not the
 old one: a row `ok` before stays `ok` only if its class, attribute or base
@@ -565,7 +619,7 @@ publish** — step 8.6 holds.
 
 **Report (step 9)** adds: the branch and `REF`; the API diff's `result:` line
 and each approved break with the designer's OK quoted; the tsc command and its
-last line; callers migrated (files) or "none — the API is kept"; the
+last line; the Console adherence line (step 8a); callers migrated (files) or "none — the API is kept"; the
 Storybook page updated or created. Item 8 ("for callers of the old
 component") becomes "callers: no change needed" or the list of migrated files.
 

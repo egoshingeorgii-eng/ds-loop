@@ -49,6 +49,14 @@ With `Result: update the existing one`, both halves also use
 code run diffs it against where its branch started (`code.md` "Update the
 existing one").
 
+**Optional: Figma Console MCP.** When the `figma-console` MCP server is
+connected, both halves call its ready-made audits instead of rebuilding them:
+a plan run runs `figma_audit_adherence` on the v2 (read-only, findings go on
+the board — `plan.md` step 9b), a code run switches on its `parity` toolset
+and runs `figma_audit_code_adherence` on the files it wrote (`code.md` step
+8a). Not connected → plan skips silently, code reports "Console adherence:
+skipped (not connected)". Neither writes to Figma or publishes Code Connect.
+
 Files next to this one, read when a step points at them:
 `reading-sources.md` (base sources, Tailwind → numbers), `code-census.md`,
 `plan-board.md`, `apg-checks.md`, `in-context.md`, `story-shots.mjs`.

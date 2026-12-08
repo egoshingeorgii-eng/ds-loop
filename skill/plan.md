@@ -572,13 +572,45 @@ exactly as above and stays the spec; this step adds what callers need to know.
 Done when every API difference has a line with its id, kept or breaking, and
 its call-site count — or the board says there is nothing to update.
 
+### 9b. Console adherence on the v2 — optional
+
+An extra, read-only check by [Figma Console MCP](https://github.com/southleft/figma-console-mcp)
+(the `figma-console` server), run once the v2 is built and read back (step 8).
+**It never writes to Figma and never fixes the designer's draft**; its
+findings go on the board for the designer to decide.
+
+1. Console not there — no `figma_audit_adherence` in the tool list (or
+   `ToolSearch "figma-console"` finds nothing), or the file from the prompt is
+   not one it has open → **skip silently**: no board card, no reply line.
+2. Otherwise one call, core tool (no toolset to switch on), with the v2's id,
+   never "the selection":
+
+   ```
+   figma_audit_adherence({ nodeId: "<v2 id>", fileKey: "<fileKey from the prompt>", maxFindings: 40 })
+   ```
+
+   It returns `componentCoverage`, `tokenCoverage`, a 0–100 score, pass/fail
+   and findings: values not bound to variables or styles, hand-drawn vectors,
+   hand-built look-alikes of components the library has, instance style
+   overrides.
+3. Group the findings by kind and turn each group into one **Console findings**
+   card line (see [`plan-board.md`](plan-board.md), card 8): what, how many,
+   one layer hyperlinked, and your recommendation (bind it to `<variable>`,
+   swap for the library component, or keep: the look comes from the code). A
+   value the plan already decided (a `styling` row, a "Look" decision) is not
+   repeated: it is marked "kept, see Decisions". Nothing found → no card.
+
+Done when the card is in the board's content for step 10, or Console was
+absent. Not a `use_figma` call, not part of that budget.
+
 ### 10. The plan board — `H.board`
 
 Content per [`plan-board.md`](plan-board.md): Header, **Decisions made —
 change if you disagree** (each with a one-line why), What changed and why,
 **States** (`H.statesCard(states)` — the record from step 8, not retyped),
-Questions (few), What's in the code, and **Callers and API** with `Result:
-update the existing one` (step 9a). One `H.board(…)` call — in the build
+Questions (few), What's in the code, **Callers and API** with `Result:
+update the existing one` (step 9a), and **Console findings** when step 9b
+found something. One `H.board(…)` call — in the build
 script when the census is ready, else its own script. Then
 `H.set(board, 'board', …)` and `H.patch(v2, 'draft', { boardNodeId })`.
 
