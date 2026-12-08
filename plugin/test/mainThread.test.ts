@@ -42,7 +42,8 @@ test('request saved on the set comes back on reopen — set or a variant selecte
   const third = openPlugin(w);
   await third.send({ type: 'ready' });
   // JSON round-trip: the vm's objects come from another realm.
-  assert.deepEqual(JSON.parse(JSON.stringify(selectionOf(third.posted)?.request)), record('Keep my spacing.'));
+  // A record saved without a look reads back with the default one (CONTRACT §4a).
+  assert.deepEqual(JSON.parse(JSON.stringify(selectionOf(third.posted)?.request)), { ...record('Keep my spacing.'), look: 'repo' });
 });
 
 test('selecting the component again after something else sends its request', async () => {

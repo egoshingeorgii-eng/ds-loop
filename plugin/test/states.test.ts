@@ -162,7 +162,7 @@ test('statesCard: a table grouped by kind, gaps point at their question, questio
 test('statesCard after a code run says which commit it was checked on', () => {
   const card = popoverFile().statesCard({ ...planStates(), codeFrom: 'repo:packages/ui/src/components/PopoverV2.tsx', questions: [], verified: { commit: 'a1b2c3d4e5f6', at: '2026-03-04T10:00:00.000Z' } });
   assert.equal(card.lines[0], '~Code and Storybook checked on commit a1b2c3d4e, 2026-03-04 — packages/ui/src/components/PopoverV2.tsx.');
-  assert.equal(card.lines.at(-1), '~No open questions about states.');
+  assert.equal(card.lines[card.lines.length - 1], '~No open questions about states.');
 });
 
 test("gather's states-styled scan: state prefixes, not layout ones, and long-text classes", async () => {
