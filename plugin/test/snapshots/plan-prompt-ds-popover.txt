@@ -1,0 +1,34 @@
+[ds-loop v1 · plan]
+Rebuild the designer's Popover as "Popover · v2" in Figma and put a plan board next to it.
+Read and follow `~/Documents/GitHub/ds-loop/skill/SKILL.md`.
+
+File: https://www.figma.com/design/DsLoopExampleFileKey01
+The designer's component: "Popover" (node 204:118) on page "04 · Overlays"
+  Link: https://www.figma.com/design/DsLoopExampleFileKey01?node-id=204-118
+  Component set, 18 variants; properties: Show close button (boolean), Header (variant: None / Title / Title + description), Placement (variant: Above / Below / Beside), Density (variant: Compact / Comfortable)
+Base: shadcn + Base UI (@base-ui/react); components live in not set — find the UI library in the repo (under libs/ or packages/, with components.json) and say which
+Version: no version is declared for @base-ui/react (base picked by hand). Resolve the exact version from the repo's lockfile and read every source at that version.
+  The links below are for 1.9.0 (the latest). If the lockfile has another version, open that version's file list and take paths from it — files move between versions, so don't just swap the version into a link.
+Base sources (starting points; list the version's real files before reading):
+- https://ui.shadcn.com/r/styles/base-nova/popover.json
+- https://cdn.jsdelivr.net/npm/@base-ui/react@1.9.0/popover/index.parts.d.ts
+- https://data.jsdelivr.com/v1/packages/npm/@base-ui/react@1.9.0?structure=flat
+
+What I want:
+Keep my spacing. Close button in the header, top right. Density=Compact — decide if it should stay a popover.
+
+References:
+- https://www.figma.com/design/DsLoopExampleFileKey01?node-id=204-131 "Header=Title, Placement=Below, Density=Comfortable" — take only the header spacing
+- https://www.figma.com/design/DsLoopExampleFileKey01?node-id=388-9 "Moodboard — filter panel"
+
+Do:
+1. Read the base (parts, props) at the lockfile version, and our repo's current Popover (find where components live; its look).
+2. Build "Popover · v2" in free space inside the designer's section: structure from the base,
+   look from the repo's component as this file's variables (the designer's look where "What I want" asks for it),
+   the designer's extras kept and marked. The v2 is a new node beside the designer's component, never that component
+   itself (its id differs from the source's); update an existing v2 in place only when it is such a separate node.
+3. Write shared plugin data (namespace "ds_loop"): "draft" and "mapping" on the v2, "board" on the plan board.
+4. Plan board next to it: what changed and why, open questions, what's in the code (where our component is used,
+   hand-made ones and what they do that the design lacks).
+5. Do not touch the designer's component or any other node.
+Reply with links to the v2 and the board, a short list of changes, and the questions.

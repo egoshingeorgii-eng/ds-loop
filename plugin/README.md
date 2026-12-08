@@ -1,0 +1,170 @@
+# DS Loop — Figma plugin
+
+Select your component, say in words what you want, point at references on the
+canvas, and copy a **plan prompt** for your agent. The agent rebuilds the
+component next to yours as `<name> · v2` and puts a **plan board** beside it;
+the plugin notices both and takes you to them. Then **Copy code prompt** hands
+the agent the v2, its table, your words and the v2's layout rules to write the
+component in code. Also: the welcome screen (what
+the product is built on) and the **Base** panel (the base library's parts and
+props). Data formats: [`../CONTRACT.md`](../CONTRACT.md).
+
+## Open it in Figma
+
+1. Open **Figma desktop** (the browser version can't load development plugins).
+2. Open any design file.
+3. Menu **Plugins → Development → Import plugin from manifest…**
+4. Pick `plugin/manifest.json` in this folder
+   (`~/Documents/GitHub/ds-loop/plugin/manifest.json`).
+5. Run it: **Plugins → Development → DS Loop**.
+
+The built files are already in `dist/`, so nothing needs to run first. After a
+code change, rebuild (below) and run the plugin again.
+
+## Test the whole loop (component → plan prompt → v2 + plan)
+
+1. Figma desktop → **Plugins → Development → Import plugin from manifest…** →
+   `~/Documents/GitHub/ds-loop/plugin/manifest.json`. If it was
+   imported before, nothing to do — Figma re-reads the manifest and `dist/`
+   each time you run the plugin.
+2. Open your design-system file (any file with a component set works).
+3. Run **Plugins → Development → DS Loop**. In a new file it first asks what
+   the product is built on (pick **shadcn + Base UI**, components in `packages/ui`).
+4. Select the **Popover** component set. Confirm the type (**Yes, Popover**)
+   if asked. If the agent already built a v2, the **Popover · v2 is ready** card
+   shows at once.
+5. Under **What I want**, write what you want, e.g. *Keep my spacing. Close
+   button in the header, top right.*
+6. **Add references** → select one or more frames on the canvas (shift-click,
+   any page) → **Add**. The plugin goes back to your Popover. Under each
+   reference you can type what to take from it (**Take only…**); **×** removes
+   one.
+7. If the plugin asks for **Link to this file**: **Share → Copy link**, paste,
+   **Save** (once per file).
+8. Click **Copy plan prompt** (bottom right). "✓ Copied" and the prompt text
+   appear; if copying failed, click the text and press ⌘C. Text and
+   references are saved on your component (`request`) as you write — no
+   need to copy first — so they are there next time you open the plugin.
+9. In Claude Code, in the product repo, paste the prompt and send it. The
+   agent builds (or updates) `Popover · v2` in your section and the plan board
+   next to it.
+10. Back in the plugin: **Popover · v2 is ready** — rows, whose look, the
+    version read. **Show v2** / **Show plan** select and zoom; from there
+    **Back to Popover** returns. **Figma → code** unfolds the table: **ours**
+    = a new part on top of the base, **look** = only classes change; the grey
+    line under a row is the agent's note.
+11. Want changes? Edit **What I want** and **Copy plan prompt** again — the
+    agent updates the same v2.
+12. Happy with the v2? On the **Popover · v2 is ready** card, click **Copy
+    code prompt** (under the table). The prompt carries the links to your
+    component, the v2 and the board, the table, your latest **What I want**
+    and references, and **layout rules** read from the v2's auto layout
+    (direction, hug / fill / fixed, wrap, gap, padding, text resizing — one
+    line per layer). Paste it to Claude Code in the product repo. Before
+    there is a v2 the button is off: "Run the plan prompt first".
+
+## What you should see
+
+- First run in a file: **"What is the product built on?"** — pick one, or drop
+  `package.json` / paste a public GitHub link to it. Save. It's stored in the
+  file and asked once; **Change** at the top reopens it.
+- Nothing selected: **"Select a component set on the canvas"** and the
+  **New component** tiles (12, **More types** for the rest). Pick a tile →
+  **What I want** → **Copy plan prompt** builds a new `<Type>` from the base on
+  this page. Select a section or an empty frame first to put it there
+  (CONTRACT §5, "Prompt: plan, new from the base").
+- A component set (or a variant / instance of it) selected: its name and
+  **"Looks like a Popover — right?"** — confirm, or type another type.
+- Once the type is confirmed: the v2 card (when there is a v2), **What I want**
+  with **References**, then the **Base** panel (package and version, parts and
+  their props, what the shadcn file wraps, **Sources read**).
+- The v2 selected: "v2 of “Popover”", **Back to Popover**, **Show plan**, the table.
+- The plan board selected: "Plan board of “Popover”", **Back to Popover**, **Show v2**.
+
+## For developers
+
+```bash
+npm install
+npm run build   # type check + dist/code.js + dist/ui.html
+npm test        # type guessing, base detection, .d.ts parser, plan and code prompts, layout rules, v2/board lookup — on saved public-library sources and synthetic examples
+NODE_USE_ENV_PROXY=1 node scripts/record-fixtures.ts  # re-fetch test/fixtures (needs network)
+npm run watch   # rebuild on save
+```
+
+`dist/ui.html` also opens in a plain browser with fake data (no Figma) — serve
+`dist/` with any static server and add `?profile=1` (read from package.json, with sonner; or `picked`, `radix`,
+`aria`, `mui`, `other`) to skip setup, `?sel=set` (the synthetic Sample DS Popover),
+`?sel=toast` (a Toast set), `?sel=section` (a section to put a new one in), `?sel=frame` (a component whose name says nothing), `?sel=draft` (its v2), `?sel=board` (its
+plan board) or `?sel=other` for a selection, `&type=Popover` for a confirmed
+type, `&draft=1` for the v2 on the page, `&board=0` for a v2 without a board,
+`&file=0` for no file key. **Add references** "selects" two frames after a
+second. The Base panel fetches the real sources. A focus on the window re-reads
+the v2, so changing `draft=` with `history.replaceState` and focusing simulates
+the agent finishing.
+
+### Plan prompt, request, v2 and board (`src/shared/prompt.ts`, `contract.ts`, `draft.ts`)
+
+- `buildPlanPrompt` follows CONTRACT §5 (`[ds-loop v1 · plan]`). Snapshot from
+  the synthetic Sample DS Popover (`test/sampleDs.ts`):
+  `test/snapshots/plan-prompt-ds-popover.txt` (`UPDATE_SNAPSHOTS=1 npm test`
+  rewrites it).
+- Sources in the prompt: shadcn file, the component's entry file, the
+  package's file list (`data.jsdelivr.com/…@<v>?structure=flat`), all at the
+  version read. Deeper files are left out — their paths move between versions.
+  `NET=1 NODE_USE_ENV_PROXY=1 node --test test/urls.net.test.ts` reads Base UI
+  1.4.1 and 1.9.0 for real and HEAD-checks every link (skipped in `npm test`).
+- Base picked by hand (or a profile saved with `packages: []`): the prompt
+  names the base's main package and asks for the lockfile version, never `(—)`.
+- `request` (text + references) is written on the designer's component on
+  **Copy plan prompt** and read back when it is selected again.
+- References: **Add references** sends `pick-start`; while picking, the main
+  thread posts `pick-selection` instead of `selection`; `pick-end` selects the
+  component again.
+- v2 lookup: `findAllWithCriteria` on the current page for `ds_loop` / `draft`,
+  newest `updatedAt` (else `createdAt`). Plan board: `draft.boardNodeId` if
+  that node exists, else a page node whose `board.draftNodeId` is the v2.
+  Rows: `source` `base` / `extension` (**ours**) / `styling` (**look**), with
+  `note`. Re-read on selection change, page change, plugin focus, and 0.7 s
+  after any change on the page.
+- File link: `figma.fileKey` (manifest `enablePrivatePluginApi`); when Figma
+  doesn't give it, the plugin asks for the link once and keeps the key as the
+  plugin's own (private) data on the file.
+
+### Code prompt and layout rules (`src/shared/prompt.ts`, `layout.ts`)
+
+- `buildCodePrompt` follows CONTRACT §5 (`[ds-loop v1 · code]`). Snapshot:
+  `test/snapshots/code-prompt-ds-popover.txt` — the Sample DS v2, table and
+  board (`test/sampleDs.ts`) with synthetic layout rules
+  (`test/layoutFixtures.ts`).
+- Besides the table, request and layout rules, the code prompt carries the
+  v2's shape + properties line (read from the node, so a stale prompt is easy
+  to spot), `profile.base` with the packages and their range, and asks the
+  agent to ask for the branch / worktree before writing (never main).
+- **Copy code prompt** is on the v2 card; off with a reason when there is no
+  v2 ("Run the plan prompt first"), no table yet, or no file link. It also
+  saves `request`.
+- Layout rules: on every v2 lookup the main thread (`layoutOf` in `code.ts`)
+  takes a plain snapshot of the v2's variants (the auto-layout fields, no
+  instances entered) and `layoutRules` turns it into sentences; they ride on
+  the `draft` message as `layout`. Set: the default variant in full, then
+  "Only in …" lines for what other variants add (at most 8).
+
+### How the Base panel reads a library (`src/shared/readBase.ts`)
+
+- Version: the profile's range → exact version via `data.jsdelivr.com` (a
+  range gives the newest match, not necessarily what the lockfile has).
+- Base UI: `<dir>/index.d.ts` → `index.parts.d.ts` → one file per part.
+  Radix: `@radix-ui/react-<x>/dist/index.d.ts` (through the `radix-ui`
+  umbrella's pinned versions when that's what the project uses). React Aria and
+  MUI: a fixed anatomy list per type (`src/shared/catalog.ts`).
+- Props: from the part's `Props` type, following `extends`, `Omit`/`Pick`,
+  imports and other packages; kept when a designer can set them (values,
+  booleans, numbers), handlers/refs/children/DOM props dropped.
+- shadcn: `ui.shadcn.com/r/styles/base-nova/<item>.json` for Base UI,
+  `new-york-v4` for Radix.
+- Toast on shadcn: the shadcn file wraps `sonner`, so the panel shows sonner's
+  `Toaster` props and `sonner.json` (Base UI's Toast when the package.json read
+  had no `sonner`). Types with no primitive (Alert, Card, Badge; Button on
+  Radix) on a shadcn base show only the shadcn file.
+- Result: a `BaseSpec` (`src/shared/baseSpec.ts`) — the plan prompt takes its
+  starting-point sources from it (`promptSources`).

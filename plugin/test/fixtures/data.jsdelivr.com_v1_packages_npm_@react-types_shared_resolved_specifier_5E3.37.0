@@ -1,0 +1,10 @@
+{
+	"type": "npm",
+	"name": "@react-types/shared",
+	"version": "3.37.0",
+	"links": {
+		"self": "https://data.jsdelivr.com/v1/packages/npm/@react-types/shared@3.37.0",
+		"entrypoints": "https://data.jsdelivr.com/v1/packages/npm/@react-types/shared@3.37.0/entrypoints",
+		"stats": "https://data.jsdelivr.com/v1/stats/packages/npm/@react-types/shared@3.37.0"
+	}
+}

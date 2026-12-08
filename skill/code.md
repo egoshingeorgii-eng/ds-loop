@@ -1,0 +1,392 @@
+# Code — `[ds-loop v1 · code]`
+
+Write the v2 as code on the project's base, a Storybook page that points at
+the v2 in Figma with an "In context" section of five real places, and put
+Figma and Storybook side by side. **The v2 in Figma is the spec**: layers,
+properties, variables, auto layout, and the mapping on it. Figma is
+read-only in this half.
+
+Load the repo's own frontend skill or agent docs, if it has any, before
+writing code; they win on repo conventions, this file wins on how the v2
+maps to code.
+
+## Budget
+
+Same rules as [`plan.md`](plan.md#budget--read-first): prelude + helpers for
+every Figma read (`H.readCompact`, `H.readback`, `H.get`), no
+`get_metadata` / `get_design_context`, one read call for everything in step
+1, screenshots at `maxDimension` 800 and only in step 6, Bash output capped
+(`| head`, `grep -n`), files read by range, the caches in `plan.md`
+("Caches": `base-…`, `ours-…`) reused when their key holds. Each check
+(format, lint, tsc, build) runs once.
+
+## 0. Know the project
+
+The paths and commands below are **examples** (a pnpm monorepo with
+`packages/ui` and `apps/storybook`). Your project's own values come from, in
+this order:
+
+1. `skill/local.md` next to this file, if it exists — project notes the
+   designer keeps out of git ([`local.example.md`](local.example.md) shows
+   the shape). Its values win over everything here.
+2. The repo's own agent docs (`AGENTS.md`, `CLAUDE.md`, `docs/agents/`) and
+   the repo's own agent skills or UI guidelines — they win on code conventions.
+3. Discovery, once, cheap reads only:
+   - **components folder**: `profile.componentsPath`, else the folder with a
+     `components.json` under `packages/` or `libs/`;
+   - **apps that use it**: workspace packages that depend on the components
+     package (`code-census.md` §1);
+   - **Storybook**: the folder with a `.storybook/` directory; its stories
+     folder and any shared story helpers (look at two existing pages);
+   - **style reference**: the newest component on the same base library in
+     the components folder;
+   - **app CSS**: the file that defines `--radius` and the theme variables;
+   - **commands**: the format, lint and typecheck scripts in the relevant
+     `package.json` files, and the build tool (Nx, Turborepo, plain pnpm).
+
+Name in the report what came from discovery; anything you could not find
+→ ask, don't invent a convention.
+
+## 1. Parse the prompt, read the v2 back — one read
+
+The prompt (CONTRACT §5 "Prompt: code"):
+
+| Line | Take |
+| --- | --- |
+| `Write the designer's <Type> in code from "<v2 name>", on <base label>, in <folder>` | type, base label; folder may read "the repo's components folder (find it)" |
+| `File:` | file key |
+| `The designer's component: "<name>" (node <id>)` + `Link:` | `sourceNodeId` |
+| `v2: "<name>" (node <id>)` + `Link:` | `draftNodeId` |
+| `Plan board: "<name>" (node <id>)` or `—` | `boardNodeId` |
+| `Base: <label> (<packages>); components live in <path or —>` | packages, `componentsPath` |
+| `Version: …` | the version the plan read — a hint only |
+| `Mapping table on the v2 …:` `- <figma> → <code> · <source>[ — <note>]` | rows as the plugin saw them |
+| `What I want (latest):` | the request, verbatim |
+| `References:` | links, "take only X" |
+| `Layout rules from the v2's auto layout …` | a summary to check against; `Root` = variant root |
+
+`componentsPath` "not set …" (or `—` from an older plugin) →
+`profile.componentsPath`; still empty → the library under `libs/` or
+`packages/` with a `components.json` (an app may have its own
+`components.json`, but it is an app, not the library); say which.
+
+One read-only `use_figma` (prelude first) returns: `profile`; the v2's
+`draft` and `mapping`; the source's `request`; `H.readback(draftId)`;
+`H.readCompact(v2)` (the spec: one variant per VARIANT value, auto layout,
+bound variable **names**, text and effect styles, property references); the
+board's texts (`board.findAll(n => n.type === 'TEXT').map(t => t.characters)`).
+Continue only on `readback.ok`. Variable **values** come from the token cache
+and the app's CSS, not `get_variable_defs`; call it only for a name the cache
+lacks.
+
+**Plugin data wins over the prompt text** (the prompt is a copy from when the
+button was pressed). Compare and report differences:
+- rows: work from `mapping.rows` on the v2; prompt-only rows are dropped,
+  v2-only rows used;
+- request: `request.text` is the latest;
+- base and version: `profile` / `draft.base`; the exact version is
+  re-resolved from the lockfile on the branch you write on (step 3), never
+  copied;
+- `draft.sourceNodeId` ≠ the prompt's source id → stop, ask which component.
+- the v2 id = the source id (the v2 was built onto the designer's component)
+  → stop: the plan must run again and build the v2 as its own node.
+
+**The board**: a question the designer answered (on the board, in "What I
+want" or in chat) that disagrees with a mapping row → ask before writing. No
+board → go on, say so.
+
+Done when you hold the rows, the request, the board's answers, the spec of
+every variant shape and the prompt-vs-file differences.
+
+## 2. Where the code goes — one folder, a branch per component
+
+The code half works in the product repo checkout you were started in (its
+`node_modules` and built libs are reused). Never create a new worktree or
+copy of the repo per component: each can be gigabytes, the designer deletes them,
+and uncommitted work goes with them.
+
+1. `git status --short` and the current branch. Uncommitted
+   changes → stop and ask (they belong to an earlier component); never
+   stash or discard them yourself.
+2. Branch `ds/<type-kebab>-v2`: exists → `git checkout` it; else
+   `git checkout -b ds/<type-kebab>-v2 <start>`, where `<start>` is
+   `ds/base` when it exists (see below), else `origin/main`. A branch checked
+   out in another folder can't be switched to here — say so and ask.
+3. After the switch, install once (`pnpm install --frozen-lockfile
+   --prefer-offline`, or the repo's package manager; background). The
+   Storybook build (step 6) needs the workspace libs and codegen built for
+   this branch: run the project's build or typecheck for the app that
+   imports the components (from `local.md` or step 0, e.g. `nx run
+   web:typecheck`; its own tsc may fail, the deps are what counts). With
+   Nx, quote its last line ("… tasks from cache") in the report.
+
+**Optional: `ds/base` for big Nx monorepos** — the nx cache. nx keys each task by the hash of its
+files and the lockfile and keeps the results in the main checkout's
+`<repo>/.nx/cache` (shared by every worktree; a reboot doesn't clear it —
+only the daemon restarts, seconds). `ds/base` is a local branch on a commit
+whose build tasks are already in that cache, so a new component builds
+only `packages/ui` and what depends on it (minutes). A branch from a fresh
+`origin/main` misses almost everything: in a large monorepo that is a long
+build.
+- `ds/base` moves only when the designer asks or the component needs
+  something newer from main: say first that the next build is the long one,
+  then `git branch -f ds/base origin/main` (after a fetch) and build once.
+- No `ds/base` yet → create it on the commit of the last full build (the
+  newest `<repo>/.nx/cache/run.json` names its tasks; the branch it ran on
+  is in the report), say so.
+- Never `nx reset`, never delete `<repo>/.nx/cache` or the product
+  folder: the cache lives there.
+- Small repo or no Nx: skip `ds/base`, branch from `origin/main`.
+
+Say the branch in one line; ask only when step 1 stops or the designer named
+another branch (a design-system branch collecting v2 work).
+
+Never write on `main`. **This component is committed on its branch before
+the folder switches to another component** — ask for that OK once, in the
+report. Never push or open a PR without the designer's OK.
+
+Done when the pipeline folder is on the component's branch.
+
+## 3. Read before writing
+
+On the agreed branch:
+- **Base version**: `grep -n "^  '<package>@" pnpm-lock.yaml`; parts and
+  props you use must exist in **that** version's `.d.ts` (cache
+  `base-<pkg>@<v>-<type>.md`; a different version → read per
+  `reading-sources.md`, file list first).
+- **The base's shadcn file** (`base-nova` for Base UI, `new-york-v4` for Radix): how it composes the parts
+  (`Portal` → `Positioner` → `Popup` → `Arrow`), `data-slot` names, defaults.
+  Structure from here; its look is ignored.
+- **Ours**: the current component, if there is one (e.g. a Radix
+  `Tooltip.tsx` in the components folder) — exports, props, defaults
+  (`delayDuration`, `sideOffset`), classes — and **one** neighbour
+  on the same base as the style reference (step 0; e.g. `SelectV2.tsx`): its
+  JSDoc header, `'use client'`, `cn`, `data-slot`, how structural parts are
+  folded into one exported part (`SelectV2Content` = `Portal` +
+  `Positioner` + `Popup`, positioner props picked onto it). No neighbour on
+  this base → follow the base's shadcn file and say so.
+
+References are evidence: when one disagrees with "What I want" or the
+mapping, the request and the mapping win; the report names the conflict.
+
+Done when every row has a target: a base part/prop that exists at the
+lockfile version, an extension you will write, or classes.
+
+## 4. Write the component
+
+**File and names.** The old component stays for its callers; the new one sits
+next to it with a `V2` suffix (`SelectV2`, `PopoverV2`): `<Type>V2.tsx` in the
+old one's folder (`base/TooltipV2.tsx`), parts `<Type>V2<Part>`
+(`TooltipV2Content`), `data-slot` `<type>-v2-<part>`. Export from
+the components package's entry file (e.g. `packages/ui/src/index.ts`)
+next to the other v2 exports. JSDoc header: "<Type> v2
+(Figma `<v2 name>`, <node id>): <what it is>. Built on <base package>
+<version>." plus a short usage example like `SelectV2`'s.
+
+**On the base, not a fork.** Import the base's parts
+(`import { Tooltip as TooltipPrimitive } from '@base-ui/react/tooltip'`) and
+wrap each thinly: our defaults, classes, `data-slot`, then `{...props}`.
+Never copy the base's source, re-implement positioning, focus or keyboard, or
+pin another version. Props keep the base's names and types
+(`TooltipPrimitive.Positioner.Props['side']`).
+
+**Rows → code:**
+
+| Row | Code |
+| --- | --- |
+| `base`, `part` | a wrapper of that part (structural parts folded into the nearest exported part, as the neighbour does) |
+| `base`, `prop` | the base prop on the part in `on`, same name; Title Case → base values (`Top` → `'top'`); a Figma default ≠ the base's `@default` becomes our default |
+| `extension`, `part` | our element **inside** the base part where `note` says (`Panel/Header/Close` → an `IconButton` after the title, `ml-auto`), reusing the repo component in `code` |
+| `extension`, `prop` | our prop on our wrapper (`closeButton?: boolean`), passed to the extension element, never to the base part |
+| `styling` | classes on the part the layer maps to; `note` holds design vs old code value — the design value wins |
+| BOOLEAN for an optional part (`Show arrow`) | render it only when asked: a prop on our wrapper (`arrow?: boolean`) or the caller adds the part — follow the base's shadcn file; say which |
+| code-only prop (delay, offset, `onOpenChange`) | the base's default, or the old component's when callers rely on it (e.g. an old open delay callers depend on); list each in the report |
+
+**Look — the v2's tokens → our classes.** Use the token cache in reverse
+(token name → class), then check the value against the app's CSS
+(step 0's app CSS, e.g. `apps/web/src/index.css`) and
+`reading-sources.md`:
+- `slate-700` → `text-slate-700`; a white popover fill → `bg-popover` or
+  `bg-white` as the style reference does;
+- the old code's family differs (`note` "code: text-gray-700") → write the
+  v2's (`text-slate-700`) and list the change for callers who override it;
+- radius → the `rounded-*` whose value **in our `--radius`** matches
+  (`rounded-lg` = 8, not shadcn's 10);
+- `Text/sm/medium` → `text-sm font-medium` (check line height: `text-sm`
+  = 14/20); `Shadow/lg` → `shadow-lg` (compare numbers);
+- spacing → the Tailwind step (12 → `p-3`); an arbitrary value (`p-[13px]`)
+  only when no step matches — list those;
+- a raw value with no variable → write it, list "Figma has no variable for X".
+
+**Layout — the v2's auto layout, literally** (reverse of plan.md step 7):
+
+| Figma (`readCompact`) | Code |
+| --- | --- |
+| `L: H` / `V` | `flex` / `flex flex-col` (`inline-flex` when it hugs inline) |
+| `w:HUG` | `w-fit` (or nothing on inline-flex) — never a fixed width |
+| `w:FILL` | `flex-1 min-w-0` in a row, `w-full` in a column |
+| `max<n>` + text `rz: HEIGHT` + `w:FILL` | `max-w-[<n>px]` (or the step: 320 → `max-w-xs`), the text wraps |
+| text without `rz` (`WIDTH_AND_HEIGHT`) | `whitespace-nowrap` (+ `shrink-0` on its frame) — "label and asterisk on one line" |
+| `cross:CENTER` | `items-center` |
+| `g`, `p` | `gap-*`, `p-*` exact |
+| `st: … INSIDE +L` | `border` + the same padding (border-box) |
+| `st: … INSIDE` without `+L` | `border` + padding minus 1 |
+| `abs` pinned to an edge | `absolute` + the edge, or the base's own part (`Tooltip.Arrow` positions itself — do not hand-place what the base places) |
+| `Arrow` frame = `Fill` + `Border` vectors | inline SVG inside the base's arrow part: a fill path in the box colour, a stroke path on the two outer edges in the border colour, overlapping the popup's border by 1 px; turned by the base's `data-side` |
+| pushed item after a FILL text | `ml-auto` |
+
+Every layout rule from the prompt must show up in a class; when it and the
+v2's auto layout disagree, the v2 wins and the report says so.
+
+**Variants.** A VARIANT property that changes classes → `cva` with values in
+the base's spelling; one that maps to a base prop → the prop, classes keyed
+on the base's data attributes (`data-[side=top]:…`, `data-open:`), not a
+parallel prop.
+
+**Behaviour — APG.** [`apg-checks.md`](apg-checks.md) for the type. Fix gaps
+that don't change the design; otherwise a report line.
+
+**Callers of the old component — say, don't migrate.** Write the difference
+(`TooltipContent` → `TooltipV2Content`; `delayDuration` → `delay`; `asChild`
+→ `render`; `sideOffset` 0 → <new>). Leave callers and the old file alone
+unless asked.
+
+Done when every row is in the code, the file imports only the base package
+(plus repo components named by extension rows), and the export is in
+`index.ts`.
+
+## 5. The Storybook page
+
+Put the page where the project keeps component stories (step 0) and mirror
+the smallest existing page there: its file layout, shared helpers (a
+`Page` / `Block` / `Matrix` kit if the project has one) and how it links to
+Figma. No such kit → plain CSF stories, one story per block. The shape that
+works (e.g. `apps/storybook/src/stories/Components/<Name>/`):
+- `_<name>.tsx` — `FIGMA` consts (`set` = v2 node, `section`, `source`), a
+  `<NAME>_GAPS: readonly string[]` (where code still differs from the v2 —
+  shown on the page as a "Code differs from Figma" note), shared helpers.
+  Figma links: `https://www.figma.com/design/<fileKey>?node-id=<id with ->`
+  with the file key from the prompt; reuse the project's link helper when
+  it has one bound to the same file.
+- `Skeleton.stories.tsx` — `title: '<Group>/<Name> v2'` (groups as the
+  neighbours use; a new one such as `Overlays` only when none fits — say
+  so), the Figma link in `parameters`, `tags: ['!autodocs']`; one
+  `Block` per VARIANT property with a `Matrix` (captions in Figma spelling);
+  every variant appears once.
+- `Examples.stories.tsx` — same meta, `controls: { disable: true }`; numbered
+  `N · Title` blocks: extensions and BOOLEAN options first (`Show close button`,
+  long text wrapping at the max), then **In context** — five blocks per
+  [`in-context.md`](in-context.md).
+
+Overlays (tooltip, popover, menu) render **open** in every story (controlled
+`open`), each in its own `Wrapper` with room on its `side`.
+
+Done when every variant and extension is on a page, the page links to the
+v2, and five places (or all there are) are in context with app, file and
+count in their hints.
+
+## 6. Screenshots — Figma and Storybook side by side
+
+**Storybook without a running server**: build statically (in the background,
+~1–2 min), shoot with [`story-shots.mjs`](story-shots.mjs), which serves the
+files in-process and stops:
+
+```bash
+pnpm --dir <storybook folder> exec storybook build --test --quiet -o "$TMPDIR/ds-loop-sb"
+node ~/Documents/GitHub/ds-loop/skill/story-shots.mjs "$TMPDIR/ds-loop-sb" "$TMPDIR/ds-loop-shots" \
+  '<story-id>@section >> nth=0' '<story-id>@section >> nth=1'
+```
+
+- Story ids: `"$TMPDIR/ds-loop-sb/index.json"` (`entries`), e.g.
+  `overlays-popover-v2--skeleton`; `@<selector>` crops
+  to one element (`section >> nth=N` = the N-th `Block`).
+- Chromium can't start in the sandbox (`Permission denied (1100)`): run
+  `story-shots.mjs` outside it; the build runs inside.
+- Never `storybook dev`. If you started one (`preview_start`), stop it before
+  the report.
+
+**Figma**: `get_screenshot` on the v2, one per variant group, `maxDimension`
+800; download with `curl -sf -L -o <file> "<url>"`.
+
+**Side by side**, per group, Figma left, same height:
+
+```bash
+ffmpeg -loglevel error -y -i figma.png -i story.png \
+  -filter_complex "[0][1]scale2ref=oh*mdar:ih[a][b];[a][b]hstack" side-by-side.png
+```
+
+Save to `.scratch/ds-loop/<type-kebab>/` (`skill/test-run/` for skill
+tests). Look at each pair once (spacing, radius, colours, text size and
+wrapping, arrow side, the extension's place) — the pair, not the two inputs
+separately. A difference is fixed now (rebuild and re-shoot that group once)
+or a `<NAME>_GAPS` line and a report line.
+
+Done when every group has a pair, you looked at each, nothing is left
+running.
+
+## 7. Format, lint, types — once each
+
+The project's formatter, linter and type check (step 0), only on touched
+files, one call each. For example, with Prettier, ESLint and tsc:
+
+```bash
+pnpm --dir packages/ui exec prettier --write src/components/tooltip-v2.tsx src/index.ts
+pnpm --dir packages/ui exec eslint --fix src/components/tooltip-v2.tsx
+pnpm --dir apps/storybook exec prettier --write "src/stories/Components/Tooltip/*.tsx"
+pnpm --dir apps/storybook exec eslint --fix "src/stories/Components/Tooltip/*.tsx"
+pnpm --dir packages/ui exec tsc --noEmit
+pnpm --dir apps/storybook exec tsc --noEmit
+```
+
+Fix what they report in your files. An error in a file you didn't touch is
+not yours — name it and stop.
+
+## 8. Report
+
+One short message, in the designer's language:
+1. **Where**: folder, branch, files (links), committed or not.
+2. **From the base and why**: parts used, version (lockfile), what the base
+   does that we didn't write (positioning, focus, keyboard, `role`).
+3. **Extensions and styling**: each `extension` row → what and where; each
+   `styling` row → classes changed vs the old component.
+4. **APG**: the lines from `apg-checks.md` (base / ours / gap).
+5. **In context**: five places — app, file, kind, count; places not shown
+   and why.
+6. **Screenshots**: the side-by-side files.
+7. **Mismatches and where to fix each**: *Figma* (the v2 is wrong or
+   ambiguous), *the table* (a row points at the wrong part/prop — the next
+   Prompt: plan fixes it), or *the skill* (name the rule). Plus prompt-vs-file
+   differences.
+8. **For callers of the old component**: the renames, "not migrated".
+
+Then ask for the next step: commit on this branch (with OK), change
+something, or swap an in-context place.
+
+## Plugin data missing
+
+- No `draft` / `mapping`, or readback fails → don't write code from the
+  prompt's table alone; reply with the errors, ask for **Prompt: plan** again.
+- The v2 id is gone → scan the source's page for `draft.sourceNodeId` = the
+  source; found → use it and say so; else ask for Prompt: plan.
+- No `profile` → base from the prompt, `componentsPath` from the repo, say
+  so; a profile that disagrees with the prompt → ask.
+- No `request` → the prompt's "What I want".
+
+## Base lacks the component
+
+Should have been caught in Plan. If the base at the lockfile version has no
+part for the type (a newer Base UI has it, ours not): no code, no package
+bump. Reply with what you checked and the choices: bump the base (a separate
+change, the team decides), compose from the nearest part (Popover for a
+hover card), or a named reference library — and wait.
+
+## Mistakes earlier runs hit
+
+- Version from the lockfile, not the range; paths move (`utils/` in 1.4.1).
+- Look from the v2, never shadcn's defaults (`bg-foreground` black is not
+  ours).
+- Radius scale from the app's `--radius`: with `0.5rem`, `rounded-lg` = 8.
+- `components.json` says `default` → the registry style is `base-nova`; no
+  `shadcn add` with `default`.
+- The old component is not the base: an old Tooltip may be Radix while the
+  v2 is Base UI. Don't "upgrade" the old file in place.

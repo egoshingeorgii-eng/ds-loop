@@ -1,0 +1,495 @@
+# Contract v1 — Figma plugin ⇄ agent skill
+
+The data both sides rely on. The plugin and the agent (via the Figma MCP
+`use_figma`) read and write the same keys. Every JSON value carries `"v": 1`;
+a reader that sees a higher `v` it does not know shows "Update the plugin /
+skill" instead of guessing.
+
+Everything is stored as **shared plugin data** (readable by any plugin and by
+`use_figma`), never as private plugin data.
+
+```
+namespace: "ds_loop"
+```
+
+| Key        | Lives on                                    | Written by                    | Read by        |
+| ---------- | ------------------------------------------- | ----------------------------- | -------------- |
+| `profile`  | `figma.root` (the file)                      | plugin (first run); agent may correct | both |
+| `type`     | the designer's component set (or component) | plugin                        | both           |
+| `request`  | the designer's component set (or component) | plugin                        | agent (via prompt; may read) |
+| `draft`    | the v2 node                                  | agent                         | plugin         |
+| `mapping`  | the v2 node                                  | agent                         | plugin         |
+| `board`    | the plan board frame                         | agent                         | plugin         |
+| `answers`  | the designer's component set (or component) | plugin                        | agent (via prompt) — **dropped from the flow** (§4) |
+
+### Changes on 2026-11-21 (still `v: 1`, nothing breaks)
+
+The flow moved from "draft + difference cards" to "plan". Every change is additive, so old readers keep working:
+
+- New prompt `[ds-loop v1 · plan]` (§5). `[ds-loop v1 · draft]` stays accepted
+  as an alias: the agent runs it as a plan with an empty "What I want" and no
+  references.
+- New key `request` (§4a): the designer's free text and references.
+- New key `board` (§3) and optional `draft.boardNodeId`: how the plugin finds
+  the plan board.
+- `mapping.rows[].source` gains `styling`; rows gain an optional `note`.
+  A reader that knows only `base` / `extension` may show `styling` as `base`.
+- The v2 node is named `<sourceName> · v2` (was `· v2 draft`). Readers find it
+  by `draft.sourceNodeId`, never by name; the old name still passes the
+  read-back.
+- Layer rows gain optional `figma.variants` (§3): a layer that only some
+  variants have (content types). Readers that do not know it may ignore it.
+- `answers` and the differences screen are no longer part of the flow (the designer's
+  call: no cards). The key stays defined so old data reads cleanly.
+- New key `helpers` on `figma.root` (§1a): the agent's drawing helpers, stored
+  once per file. The plugin may ignore it.
+
+Read/write in plugin code and in `use_figma` alike:
+
+```js
+figma.root.setSharedPluginData('ds_loop', 'profile', JSON.stringify(profile));
+JSON.parse(node.getSharedPluginData('ds_loop', 'mapping') || 'null');
+```
+
+Empty string means "not set". Values are JSON strings, UTF-8, keep them under
+~100 KB per key.
+
+---
+
+## 1. Project profile — `figma.root` · `profile`
+
+What the product is built on. Asked once per file, changeable later.
+
+```jsonc
+{
+  "v": 1,
+  "base": "shadcn-baseui",          // see Base ids below
+  "baseLabel": "shadcn + Base UI",  // shown to people
+  "packages": [                     // the base's own packages, versions as declared in package.json;
+    { "name": "@base-ui/react", "version": "^1.4.1" } // version "" = not declared (base picked by hand):
+  ],                                // the agent takes it from the lockfile
+  "extras": [                       // optional (added 2026-11-22): third-party UI libraries shadcn
+    { "name": "sonner", "version": "2.0.7" } // wraps (sonner, vaul, cmdk, …) found in the package.json read;
+  ],                                // absent when picked by hand or saved before the field existed
+  "componentsPath": "packages/ui",      // where components live in the repo; "" if unknown
+  "decidedBy": {
+    "how": "package.json",          // "picked" | "package.json" | "github"
+    "source": "packages/ui/package.json", // file name, or the GitHub URL; "" for picked
+    "note": "Also uses 20 Radix packages — mixed; Base UI chosen." // "" if none
+  },
+  "updatedAt": "2026-11-20T12:00:00.000Z"
+}
+```
+
+Base ids (fixed list; anything else is `other`):
+
+| `base`          | Label            | Recognised by (dependencies)                                   |
+| --------------- | ---------------- | -------------------------------------------------------------- |
+| `shadcn-baseui` | shadcn + Base UI | `@base-ui/react` or `@base-ui-components/react` + shadcn signs |
+| `shadcn-radix`  | shadcn + Radix   | `radix-ui` or `@radix-ui/react-*` + shadcn signs               |
+| `baseui`        | Base UI          | Base UI without shadcn signs                                   |
+| `radix`         | Radix            | Radix without shadcn signs                                     |
+| `react-aria`    | React Aria       | `react-aria-components`, `react-aria`, `@react-aria/*`         |
+| `mui`           | MUI              | `@mui/material`, `@mui/base`                                   |
+| `other`         | Other            | `baseLabel` holds what the person typed                        |
+
+"shadcn signs": `shadcn`, or `class-variance-authority` together with
+`tailwind-merge`. When Base UI and Radix are both present, Base UI wins (shadcn
+moved to Base UI; Radix is the legacy half) and the plugin says so in
+`decidedBy.note`.
+
+Base picked by hand (no package.json read): `packages` is the base's main
+package with version `""` — `@base-ui/react` for the Base UI bases,
+`radix-ui` for the Radix ones, `react-aria-components`, `@mui/material`; `[]`
+for `other`. A profile saved before that rule may have `packages: []`; readers
+fall back to the main package the same way. The prompt never says `(—)` for a
+known base.
+
+Note: the plugin writes the profile on the
+first run (welcome screen) and the agent may overwrite it with better facts
+(e.g. `componentsPath`). Last writer wins.
+
+---
+
+## 1a. Agent helpers — `figma.root` · `helpers`
+
+Written by the agent (via `skill/helpers-install.js`), read by every agent
+`use_figma` script. Not for the plugin; the plugin must not change it.
+
+```jsonc
+{
+  "v": 1,
+  "version": "h1a2b3c",  // content hash from tools/build-helpers.mjs; the skill's
+                         // prelude reinstalls when it differs
+  "src": "var __dsl=function(h){…}"  // minified skill/figma-helpers.js + readback.js;
+                         // loaded with new Function(src + ';return __dsl')()(figma)
+}
+```
+
+~25 KB. Removing the key is harmless: the next agent run reinstalls it.
+Later option: the plugin writes it on open, so the agent never pastes it.
+
+---
+
+## 2. Component type — designer's component · `type`
+
+```jsonc
+{ "v": 1, "type": "Popover", "how": "guessed" }   // "guessed" | "picked" | "typed"
+```
+
+`type` is a catalog name (`Tooltip`, `Popover`, `Select`, `Dialog`, `Button`,
+`Input`, `Checkbox`, `Switch`, `Tabs`, `Radio group`, `Dropdown menu`,
+`Accordion`, `Toast`, `Alert`, `Badge`, `Avatar`, `Card`, `Drawer`, `Slider`,
+`Progress`) or free text the person typed.
+
+Toast on a shadcn base: shadcn's toast is Sonner, which wraps the third-party
+`sonner` package, so the plugin reads `sonner` (its `Toaster`) and the registry
+item `sonner.json`. Exception: `shadcn-baseui` whose package.json was read
+without `sonner` (`extras` present, no `sonner`) → Base UI's own Toast
+(`@base-ui/react/toast`, registry `toast.json`).
+
+---
+
+## 3. v2 — the v2 node · `draft` and `mapping`; plan board · `board`
+
+The agent builds **the designer's component, rebuilt properly**: structure from
+the base, look from the repo's current component (or the designer's, when
+"What I want" says so), the designer's extras kept and marked. It sits in free
+space **inside** the source's section (or parent frame), next to the source,
+and is named `<sourceName> · v2`. It must be a component set or a component.
+Next to it the agent places the **plan board** (a frame named
+`<sourceName> · v2 plan`).
+
+### `draft` — what the v2 is and whose it is
+
+```jsonc
+{
+  "v": 1,
+  "sourceNodeId": "123:456",   // the designer's component set (or component)
+  "sourceName": "Popover",     // for humans; the id is the link
+  "type": "Popover",
+  "base": "shadcn-baseui",
+  "baseVersion": "^1.4.1",     // the range the project declares (profile / prompt)
+  "resolvedVersion": "1.4.1",  // optional: the version the agent read (lockfile)
+  "builtFrom": [               // every URL / repo file the agent read to build it
+    "https://cdn.jsdelivr.net/npm/@base-ui/react@1.4.1/popover/index.parts.d.ts",
+    "repo:packages/ui/src/components/popover.tsx"
+  ],
+  "look": "repo",              // optional: "repo" | "designer" | "base" — where the look came from
+  "boardNodeId": "789:40",     // optional: the plan board frame
+  "createdAt": "2026-11-20T12:00:00.000Z",
+  "updatedAt": "2026-11-21T12:00:00.000Z" // optional: last rebuild
+}
+```
+
+The plugin finds the v2 for a component by scanning the current page for a
+node whose `draft.sourceNodeId` equals the component's id (name is not used).
+
+**New from the base** (2026-11-22, see §5 "Prompt: plan, new from the base"):
+there is no designer component. The agent writes `"sourceNodeId": ""` and
+`"sourceName": ""` on the new component (named `<Type>`, not `· v2`), and also
+its `type` record (§2). The plugin then treats that component as the
+designer's own: selecting it shows it as the component (not as "v2 of …"), and
+its v2 lookup finds the node itself (a node whose `draft.sourceNodeId` is `""`
+is its own v2). `board.sourceNodeId` is `""` too.
+
+### `board` — on the plan board frame
+
+```jsonc
+{ "v": 1, "draftNodeId": "789:12", "sourceNodeId": "123:456", "updatedAt": "2026-11-21T12:00:00.000Z" }
+```
+
+The plugin finds the board from `draft.boardNodeId`; if that node is gone, by
+scanning the page for `board.draftNodeId`. "Show plan" in the plugin selects and
+zooms to it. The board's content is for people; the plugin does not parse it.
+
+### `mapping` — the table (Figma thing → code thing)
+
+```jsonc
+{
+  "v": 1,
+  "rows": [
+    {
+      "id": "r1",                                   // stable within the table
+      "figma": { "kind": "layer", "path": "Panel" },
+      "code":  { "kind": "part", "name": "Popover.Popup" },
+      "source": "base"
+    },
+    {
+      "id": "r2",
+      "figma": { "kind": "property", "name": "Side", "values": ["Top", "Bottom", "Left", "Right"] },
+      "code":  { "kind": "prop", "name": "side", "on": "Popover.Positioner" },
+      "source": "base"
+    },
+    {
+      "id": "r3",
+      "figma": { "kind": "layer", "path": "Panel/Header/Close" },
+      "code":  { "kind": "part", "name": "IconButton" },
+      "source": "extension",
+      "note": "top right of the header; wraps Popover.Close"
+    },
+    {
+      "id": "r4",
+      "figma": { "kind": "layer", "path": "Panel" },
+      "code":  { "kind": "css" },
+      "source": "styling",
+      "note": "padding 16 (code: 12); radius 12 (code: 8)"
+    }
+  ]
+}
+```
+
+- `figma.kind`: `layer` (`path` = layer names joined by `/`, from the variant
+  root, without the variant name) or `property` (component property `name`,
+  optionally the `values` the row covers; omit `values` for all of them).
+- `figma.variants` (optional, layer rows only): the variants the layer lives
+  in, as `{ "<VARIANT property>": ["<value>", …] }` — e.g.
+  `{ "Header": ["Title", "Title + description"] }` for a `Title` that only
+  some variants have. A variant matches when its value of every listed property is in the
+  list. Omitted = the layer is in every variant (hide it with a BOOLEAN
+  rather than removing it).
+- `code.kind`: `part` (`name` as written in JSX), `prop` (`name`, and `on` =
+  which part takes it), or `css` (no code counterpart — "none — CSS").
+- `source`:
+  - `base` — exists in the base library;
+  - `extension` — a new part of ours, composed on top of the base (the
+    designer's extra, e.g. a close button);
+  - `styling` — a look the designer chose that differs from the repo's current
+    component; no new part, the code changes classes. Usually `code.kind: css`.
+- `note` (optional, short): where an extension goes, or for `styling` the
+  design value and the code value side by side.
+
+---
+
+## 4. Difference answers — designer's component · `answers` (dropped)
+
+No longer part of the flow (2026-11-21): the designer answers in words in
+"What I want" and in chat, the agent writes `styling` / `extension` rows
+itself. Kept so data already in files still reads:
+
+```jsonc
+{ "v": 1, "draftNodeId": "789:12",
+  "items": { "layer:Panel/Header/Close": { "answer": "new-part", "note": "", "at": "…" } } }
+```
+
+`answer` ∈ `new-part` · `styling` · `mistake-remove` · `add-value` · `remove`.
+
+## 4a. Request — designer's component · `request`
+
+What the designer asked for, written by the plugin as they write it (and on
+**Prompt: plan**), so it survives closing the plugin and the agent can read it.
+
+```jsonc
+{
+  "v": 1,
+  "text": "Keep my spacing. Close button in the header, top right. Density=Compact — decide if it should stay a popover.",
+  "references": [
+    {
+      "nodeId": "388:9",                    // a frame / component / pasted image on the canvas
+      "name": "Moodboard — filter panel",   // node name at the time it was added
+      "takeOnly": "the close button"        // "" = take whatever fits
+    }
+  ],
+  "updatedAt": "2026-11-21T12:00:00.000Z"
+}
+```
+
+- `text` is free text, may be `""`. Keep it as typed (any language).
+- `references` may be empty. A reference is any node on any page of the same
+  file; the agent reads it read-only (screenshot + layer tree). The designer's
+  own other variants count too.
+- The plugin saves it as the designer writes (a short pause after typing, at
+  once on adding or removing a reference, and on **Prompt: plan**) and shows
+  it again when the component is selected, so it survives closing the plugin.
+
+---
+
+## 5. Prompt skeletons
+
+Plain text the person copies and pastes to the agent. `{{…}}` are filled by
+the plugin; a missing value becomes `—`. All start with `[ds-loop v1 · …]` so
+the skill recognises them.
+
+### Prompt: plan
+
+Replaces "Prompt: draft". Lines in `[…]` appear only when there is something
+to put in them.
+
+```text
+[ds-loop v1 · plan]
+Rebuild the designer's {{type}} as "{{sourceName}} · v2" in Figma and put a plan board next to it.
+Read and follow `~/Documents/GitHub/ds-loop/skill/SKILL.md`.
+
+File: {{fileUrl}}
+The designer's component: "{{sourceName}}" (node {{sourceNodeId}}) on page "{{pageName}}"
+  Link: {{fileUrl}}?node-id={{sourceNodeId with - for :}}
+  {{Component set, N variants | Single component}}; properties: {{name (variant: A / B) | name (text|boolean|instance swap)}}, …
+Base: {{baseLabel}} ({{packages, e.g. @base-ui/react ^1.4.1 — the base's main package by default when picked by hand}}); components live in {{componentsPath}}
+Version: the project declares {{package}} {{range}}. Resolve the exact version from the repo's lockfile and read every source at that version.
+Base sources (starting points; list the version's real files before reading):
+- {{url}}            // shadcn registry file; Base UI's <name>/index.parts.d.ts; jsdelivr file list of the package@version
+
+What I want:
+{{request.text, verbatim; "—" when empty}}
+
+References:
+- {{fileUrl}}?node-id={{nodeId with -}} "{{name}}"[ — take only {{takeOnly}}]
+{{or "—"}}
+
+Do:
+1. Read the base (parts, props) at the lockfile version, and our repo's current {{type}} in {{componentsPath}} (its look).
+2. Build "{{sourceName}} · v2" in free space inside the designer's section: structure from the base,
+   look from the repo's component as this file's variables (the designer's look where "What I want" asks for it),
+   the designer's extras kept and marked. The v2 is a new node beside the designer's component, never that component
+   itself (its id differs from the source's); update an existing v2 in place only when it is such a separate node.
+3. Write shared plugin data (namespace "ds_loop"): "draft" and "mapping" on the v2, "board" on the plan board.
+4. Plan board next to it: what changed and why, open questions, what's in the code (where our component is used,
+   hand-made ones and what they do that the design lacks).
+5. Do not touch the designer's component or any other node.
+Reply with links to the v2 and the board, a short list of changes, and the questions.
+```
+
+Base sources are the version-stable starting points, all at the version the
+plugin read: the shadcn registry file, the component's entry file in the main
+package (Base UI `<dir>/index.parts.d.ts`, Radix `dist/index.d.ts`, …) and the
+package's file list (`data.jsdelivr.com/v1/packages/npm/<pkg>@<version>?structure=flat`).
+Deeper files are not listed: their paths move between versions (e.g.
+`useAnchorPositioning.d.ts` is under `utils/` in 1.4.1, `internals/` in 1.9.0).
+
+### Prompt: plan, new from the base
+
+2026-11-22. With nothing of the designer's selected, a **New component** tile
+(or a typed type) picked and either nothing selected (→ the current page) or a
+section / an empty frame selected (→ "put it here"), **Copy plan prompt**
+gives the same `[ds-loop v1 · plan]` header in this form. The skill tells the
+two apart by the line `The designer's component: none — …`.
+
+```text
+[ds-loop v1 · plan]
+Build a new {{type}} as "{{Type}}" in Figma from the base, with our repo's look, and put a plan board next to it.
+Read and follow `~/Documents/GitHub/ds-loop/skill/SKILL.md`.
+
+File: {{fileUrl}}
+The designer's component: none — a new {{type}} from the base
+Place it: page "{{pageName}}" (node {{pageId}})[, inside {{section|frame}} "{{name}}" (node {{nodeId}})]
+  Link: {{fileUrl}}?node-id={{container id, else page id, with -}}
+Base: … / Version: … / Base sources: … / Note: …     // exactly as in "Prompt: plan"
+                                                      // (packages list includes profile.extras)
+
+What I want:
+{{text; "—" when empty}}
+
+References:
+—                                                     // none in this form yet
+
+Do:
+1. Read the base (parts, props) at the lockfile version, and our repo's current {{type}} in {{componentsPath}} if there is one (its look).
+2. Build "{{Type}}" in free space {{inside "<name>" | on page "<pageName>"}}: structure from the base, look from the repo's component as this file's
+   variables (the base's look where the repo has none; "What I want" first). A component set when the base has variants.
+3. Write shared plugin data (namespace "ds_loop"): "type" and "draft" (sourceNodeId "" — no designer component) and
+   "mapping" on "{{Type}}", "board" on the plan board.
+4. Plan board next to it: what was built and why, open questions, what's in the code (where our component is used,
+   hand-made ones and what they do that the design lacks).
+5. Do not change any other node.
+Reply with links to "{{Type}}" and the board, a short list of what's in it, and the questions.
+```
+
+What the skill does with it: no source to read or keep (no designer extras,
+no "designer's look"); place the new component in free space on the given
+page, inside the section/frame when one is named; name it `{{Type}}` (the type
+with a capital first letter); write `type`, `draft` with `sourceNodeId: ""`
+and `sourceName: ""`, `mapping`, and `board` (`sourceNodeId: ""`). Snapshot:
+`plugin/test/snapshots/plan-prompt-new-toast.txt`.
+
+`[ds-loop v1 · draft]` (the old skeleton; the plugin stopped producing it on
+2026-11-21) is accepted: the agent treats it as `· plan` with "What I want"
+`—` and no references.
+
+### Prompt: code
+
+Step 6 (2026-11-21). The plugin offers it once the selected component has a
+v2 with its table (`draft` + `mapping`); before that **Copy code prompt** is
+off with the reason ("Run the plan prompt first"). Copying also saves the
+latest `request` (§4a). Lines in `[…]` appear only when there is something to
+put in them; any other missing value is `—`.
+
+```text
+[ds-loop v1 · code]
+Write the designer's {{type}} in code from "{{v2Name}}", on {{baseLabel}}, in {{componentsPath | "the repo's components folder (find it)"}}.
+Read and follow `~/Documents/GitHub/ds-loop/skill/SKILL.md`.
+
+File: {{fileUrl}}
+The designer's component: "{{sourceName}}" (node {{sourceNodeId}})
+  Link: {{fileUrl}}?node-id={{sourceNodeId with - for :}}
+v2: "{{v2Name}}" (node {{draftNodeId}})
+  Link: {{fileUrl}}?node-id={{draftNodeId with -}}
+  {{Component set, N variants | Single component}}; properties: {{name (variant: A / B) | name (text|boolean|instance swap)}}, …
+                                                         // read from the v2 node when copying; "—" if it couldn't be — a stale prompt shows here
+Plan board: "{{boardName}}" (node {{boardNodeId}})      // "Plan board: —" when it isn't on the page
+  Link: {{fileUrl}}?node-id={{boardNodeId with -}}
+Base: {{baseLabel}} (profile.base "{{base}}"); packages: {{name range, … — "name (no range declared)" when picked by hand}}; components live in {{componentsPath}}
+Version: the v2 was built from {{package}} {{draft.resolvedVersion}} (the lockfile version). Write the code against the version in the lockfile.
+                                                         // no resolvedVersion → "take the base's exact version from the repo's lockfile."
+
+Mapping table on the v2 (Figma → code · source — note):
+- {{figma}} → {{code}} · {{source}}[ — {{note}}]        // one per `mapping` row, in table order; e.g.
+                                                         // "- Panel/Header/Close → IconButton · extension — top right of the header"
+                                                         // "- Side = Top / Bottom → side on Popover.Positioner · base"
+
+What I want (latest):
+{{request.text, verbatim; "—" when empty}}
+
+References:
+- {{fileUrl}}?node-id={{nodeId with -}} "{{name}}"[ — take only {{takeOnly}}]
+{{or "—"}}
+
+Layout rules from the v2's auto layout (layer paths as in the table):
+{{layoutRules}}
+
+Do:
+1. Folder and branch per the skill's step 2: the pipeline's one folder, a branch per component (never main).
+2. Read the v2 and the plan board in Figma. Where the board's answered questions and the table disagree, ask.
+3. Write the {{type}} in {{componentsPath}}: base parts as they are, "extension" rows composed on top of the base (no fork),
+   "styling" rows as classes. Follow the layout rules — they decide wrapping, hugging, gaps and padding.
+4. Behaviour and keyboard per WAI-ARIA APG.
+5. A Storybook page with an "In context" section: 5 real places in the product where it is used.
+6. Figma and Storybook screenshots side by side.
+7. Do not change the designer's component.
+Reply with one short report: files changed, the Storybook page, the screenshots, open questions.
+```
+
+Added 2026-11-21 at the skill session's request (`step-7`): the branch line
+(Do 1), `profile.base` and the packages with their range on the Base line, and
+the v2's shape + properties line.
+
+**Layout rules** are read by the plugin from the v2's auto layout (no agent
+involved), one plain sentence per layer, named by its path from the variant
+root (`/`-joined, like `mapping` paths; the variant root is `Root`):
+
+- auto-layout frames: direction; hug / fill / fixed (with the size) on width
+  and height, with min / max; `wraps, row gap N` or `no wrap`; `gap N` (or
+  `space between`); `padding` as CSS shorthand; alignment when not start; a
+  horizontal no-wrap row adds "— A and B stay on one line";
+- text layers in auto layout: `one line, grows in width (no wrap)`, `wraps at
+  the frame's width, height grows`, or `fixed box W×H`; truncation;
+- absolute children: `absolute — outside the auto layout, placed by hand`;
+- hidden layers end with `(hidden by default)`;
+- instances are not entered (their insides belong to another component);
+  a frame with one child and nothing but direction + hug is skipped.
+
+Component set: the default variant in full under
+`Default variant "<name>" (all N variants lay out the same):` or
+`(K of N other variants differ — below):`, then at most 8 lines
+`- Only in "<variant>", "<variant>"[ +N more]: <rule>` for rules other
+variants have and the default doesn't. A single component: the bullets only.
+No auto layout at all → `—`. Example (synthetic Popover v2):
+
+```text
+Default variant "Side=Bottom, Align=Center" (2 of 4 other variants differ — below):
+- Root: vertical, hug width, hug height, horizontally centered
+- Panel: vertical, hug width up to max 320, hug height, gap 12, padding 16
+- Panel/Header: horizontal, fill width, hug height, no wrap, gap 8, vertically centered — Title and Close stay on one line
+- Panel/Header/Title: text, wraps at the frame's width, height grows
+- Arrow: absolute — outside the auto layout, placed by hand
+- Only in "Side=Left, Align=Center", "Side=Right, Align=Center": Root: horizontal, hug width, hug height, vertically centered
+```

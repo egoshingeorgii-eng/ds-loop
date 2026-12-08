@@ -1,0 +1,691 @@
+"use strict";
+(() => {
+  var __defProp = Object.defineProperty;
+  var __defProps = Object.defineProperties;
+  var __getOwnPropDescs = Object.getOwnPropertyDescriptors;
+  var __getOwnPropSymbols = Object.getOwnPropertySymbols;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __propIsEnum = Object.prototype.propertyIsEnumerable;
+  var __defNormalProp = (obj, key, value) => key in obj ? __defProp(obj, key, { enumerable: true, configurable: true, writable: true, value }) : obj[key] = value;
+  var __spreadValues = (a, b) => {
+    for (var prop in b || (b = {}))
+      if (__hasOwnProp.call(b, prop))
+        __defNormalProp(a, prop, b[prop]);
+    if (__getOwnPropSymbols)
+      for (var prop of __getOwnPropSymbols(b)) {
+        if (__propIsEnum.call(b, prop))
+          __defNormalProp(a, prop, b[prop]);
+      }
+    return a;
+  };
+  var __spreadProps = (a, b) => __defProps(a, __getOwnPropDescs(b));
+
+  // src/shared/contract.ts
+  var NAMESPACE = "ds_loop";
+  var Keys = {
+    profile: "profile",
+    type: "type",
+    draft: "draft",
+    mapping: "mapping",
+    board: "board",
+    request: "request",
+    /** Dropped from the flow (CONTRACT §4); kept so the name stays reserved. */
+    answers: "answers"
+  };
+  var CONTRACT_VERSION = 1;
+  var BASE_IDS = [
+    "shadcn-baseui",
+    "shadcn-radix",
+    "baseui",
+    "radix",
+    "react-aria",
+    "mui",
+    "other"
+  ];
+  function isProjectProfile(value) {
+    if (typeof value !== "object" || value === null) return false;
+    const v = value;
+    return v.v === CONTRACT_VERSION && typeof v.base === "string" && BASE_IDS.includes(v.base) && typeof v.baseLabel === "string" && Array.isArray(v.packages);
+  }
+  function isComponentTypeRecord(value) {
+    if (typeof value !== "object" || value === null) return false;
+    const v = value;
+    return v.v === CONTRACT_VERSION && typeof v.type === "string";
+  }
+  var isReference = (x) => {
+    if (typeof x !== "object" || x === null) return false;
+    const r = x;
+    return typeof r.nodeId === "string" && typeof r.name === "string" && (r.takeOnly === void 0 || typeof r.takeOnly === "string");
+  };
+  function readRequestRecord(value) {
+    if (typeof value !== "object" || value === null) return void 0;
+    const v = value;
+    if (v.v !== CONTRACT_VERSION || typeof v.text !== "string") return void 0;
+    const refs = Array.isArray(v.references) ? v.references.filter(isReference) : [];
+    return {
+      v: CONTRACT_VERSION,
+      text: v.text,
+      references: refs.map((r) => {
+        var _a;
+        return { nodeId: r.nodeId, name: r.name, takeOnly: (_a = r.takeOnly) != null ? _a : "" };
+      }),
+      updatedAt: typeof v.updatedAt === "string" ? v.updatedAt : ""
+    };
+  }
+  function parseStored(raw) {
+    if (raw === "") return void 0;
+    try {
+      return JSON.parse(raw);
+    } catch (e) {
+      return void 0;
+    }
+  }
+
+  // src/shared/draft.ts
+  var isObj = (x) => typeof x === "object" && x !== null;
+  var versionOf = (x) => isObj(x) && typeof x.v === "number" ? x.v : void 0;
+  function isDraftRecord(x) {
+    return isObj(x) && x.v === CONTRACT_VERSION && typeof x.sourceNodeId === "string" && (x.createdAt === void 0 || typeof x.createdAt === "string");
+  }
+  function isRow(x) {
+    if (!isObj(x) || !isObj(x.figma) || !isObj(x.code)) return false;
+    const f = x.figma;
+    const c = x.code;
+    const figmaOk = f.kind === "layer" && typeof f.path === "string" || f.kind === "property" && typeof f.name === "string" && (f.values === void 0 || Array.isArray(f.values));
+    const codeOk = c.kind === "part" && typeof c.name === "string" || c.kind === "prop" && typeof c.name === "string" || c.kind === "css";
+    return figmaOk && codeOk && (x.note === void 0 || typeof x.note === "string");
+  }
+  var ROW_SOURCES = ["base", "extension", "styling"];
+  function parseMapping(raw) {
+    const value = parseStored(raw);
+    if (!isObj(value) || value.v !== CONTRACT_VERSION || !Array.isArray(value.rows)) return void 0;
+    return value.rows.filter(isRow).map((r) => __spreadProps(__spreadValues({}, r), {
+      source: ROW_SOURCES.includes(r.source) ? r.source : "base"
+    }));
+  }
+  function describeRow(row) {
+    var _a, _b;
+    const f = row.figma;
+    const figma2 = f.kind === "layer" ? f.path : f.values && f.values.length > 0 ? `${f.name} = ${f.values.join(" / ")}` : f.name;
+    const c = row.code;
+    const code = c.kind === "part" ? c.name : c.kind === "prop" ? c.on ? `${c.name} on ${c.on}` : c.name : "none \u2014 CSS";
+    return { id: row.id, figma: figma2, code, source: row.source, note: (_b = (_a = row.note) == null ? void 0 : _a.trim()) != null ? _b : "" };
+  }
+  var stamp = (d) => {
+    var _a, _b;
+    return (_b = (_a = d.updatedAt) != null ? _a : d.createdAt) != null ? _b : "";
+  };
+  function findBoard(draftNodeId, boardNodeId, candidates) {
+    var _a;
+    const named = boardNodeId === void 0 ? void 0 : candidates.find((c) => c.nodeId === boardNodeId);
+    if (named !== void 0) return { nodeId: named.nodeId, name: named.name };
+    let best;
+    for (const c of candidates) {
+      const value = parseStored(c.board);
+      if (!isObj(value) || value.draftNodeId !== draftNodeId) continue;
+      if (((_a = versionOf(value)) != null ? _a : 0) > CONTRACT_VERSION) continue;
+      const at = typeof value.updatedAt === "string" ? value.updatedAt : "";
+      if (best === void 0 || at > best.at) best = { c, at };
+    }
+    return best === void 0 ? void 0 : { nodeId: best.c.nodeId, name: best.c.name };
+  }
+  function findDraft(sourceNodeId, candidates, boards = []) {
+    var _a, _b;
+    let newer;
+    let same;
+    const matches = [];
+    for (const c of candidates) {
+      const value = parseStored(c.draft);
+      const own = isObj(value) && value.sourceNodeId === "" && c.nodeId === sourceNodeId;
+      if (!isObj(value) || value.sourceNodeId !== sourceNodeId && !own) continue;
+      if (c.nodeId === sourceNodeId && !own) {
+        same != null ? same : same = { kind: "same", nodeId: c.nodeId, name: c.name };
+        continue;
+      }
+      const v = versionOf(value);
+      if (v !== void 0 && v > CONTRACT_VERSION) {
+        newer != null ? newer : newer = { kind: "newer", nodeId: c.nodeId, name: c.name };
+        continue;
+      }
+      if (isDraftRecord(value)) matches.push({ c, d: value });
+    }
+    if (matches.length === 0) return (_a = newer != null ? newer : same) != null ? _a : { kind: "none" };
+    matches.sort((a, b) => stamp(b.d).localeCompare(stamp(a.d)));
+    const [best] = matches;
+    if (best === void 0) return { kind: "none" };
+    const mappingValue = parseStored(best.c.mapping);
+    if (((_b = versionOf(mappingValue)) != null ? _b : 0) > CONTRACT_VERSION) {
+      return { kind: "newer", nodeId: best.c.nodeId, name: best.c.name };
+    }
+    const rows = parseMapping(best.c.mapping);
+    return {
+      kind: "found",
+      nodeId: best.c.nodeId,
+      name: best.c.name,
+      draft: best.d,
+      board: findBoard(best.c.nodeId, typeof best.d.boardNodeId === "string" ? best.d.boardNodeId : void 0, boards),
+      rows: rows == null ? void 0 : rows.map(describeRow),
+      others: matches.length - 1
+    };
+  }
+  function readBoardRecord(raw) {
+    const value = parseStored(raw);
+    if (!isObj(value) || value.v !== CONTRACT_VERSION || typeof value.draftNodeId !== "string") return void 0;
+    return { draftNodeId: value.draftNodeId, sourceNodeId: typeof value.sourceNodeId === "string" ? value.sourceNodeId : "" };
+  }
+  function readDraftRecord(raw) {
+    const value = parseStored(raw);
+    return isDraftRecord(value) ? value : void 0;
+  }
+
+  // src/shared/layout.ts
+  var MAX_DIFF_LINES = 8;
+  var MAX_VARIANT_NAMES = 3;
+  var px = (n) => String(Math.round(n * 100) / 100);
+  var set = (n) => typeof n === "number" && n > 0;
+  function paddingText(n) {
+    var _a, _b, _c, _d;
+    const t = (_a = n.paddingTop) != null ? _a : 0;
+    const r = (_b = n.paddingRight) != null ? _b : 0;
+    const b = (_c = n.paddingBottom) != null ? _c : 0;
+    const l = (_d = n.paddingLeft) != null ? _d : 0;
+    if (t === 0 && r === 0 && b === 0 && l === 0) return "";
+    if (t === r && r === b && b === l) return px(t);
+    if (t === b && r === l) return `${px(t)} ${px(r)}`;
+    return `${px(t)} ${px(r)} ${px(b)} ${px(l)}`;
+  }
+  function sizing(n, axis) {
+    const mode = axis === "width" ? n.layoutSizingHorizontal : n.layoutSizingVertical;
+    const size = axis === "width" ? n.width : n.height;
+    const min = axis === "width" ? n.minWidth : n.minHeight;
+    const max = axis === "width" ? n.maxWidth : n.maxHeight;
+    let text = mode === "HUG" ? `hug ${axis}` : mode === "FILL" ? `fill ${axis}` : mode === "FIXED" ? `fixed ${axis}${size === void 0 ? "" : ` ${px(size)}`}` : "";
+    if (text === "") return "";
+    if (set(min)) text += ` from min ${px(min)}`;
+    if (set(max)) text += ` up to max ${px(max)}`;
+    return text;
+  }
+  function alignText(n) {
+    const horizontal = n.layoutMode === "HORIZONTAL";
+    const out = [];
+    const main = n.primaryAxisAlignItems;
+    if (main === "SPACE_BETWEEN") out.push("space between");
+    else if (main === "CENTER") out.push(horizontal ? "centered horizontally" : "centered vertically");
+    else if (main === "MAX") out.push(horizontal ? "pushed to the right" : "pushed to the bottom");
+    const cross = n.counterAxisAlignItems;
+    if (cross === "CENTER") out.push(horizontal ? "vertically centered" : "horizontally centered");
+    else if (cross === "MAX") out.push(horizontal ? "aligned to the bottom" : "aligned to the right");
+    else if (cross === "BASELINE") out.push("aligned on the text baseline");
+    return out;
+  }
+  var shown = (n) => n.visible !== false;
+  var isAutoLayout = (n) => n.layoutMode === "HORIZONTAL" || n.layoutMode === "VERTICAL";
+  var inFlow = (n) => n.layoutPositioning !== "ABSOLUTE";
+  function namesList(names) {
+    if (names.length <= 1) return names.join("");
+    return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  }
+  function frameRule(n, label) {
+    var _a;
+    const kids = ((_a = n.children) != null ? _a : []).filter(inFlow);
+    const horizontal = n.layoutMode === "HORIZONTAL";
+    const parts = [horizontal ? "horizontal" : "vertical"];
+    for (const s of [sizing(n, "width"), sizing(n, "height")]) if (s !== "") parts.push(s);
+    const wraps = n.layoutWrap === "WRAP";
+    if (wraps) parts.push(set(n.counterAxisSpacing) ? `wraps, row gap ${px(n.counterAxisSpacing)}` : "wraps");
+    else if (horizontal && kids.length > 1) parts.push("no wrap");
+    if (n.primaryAxisAlignItems !== "SPACE_BETWEEN" && set(n.itemSpacing) && kids.length > 1) parts.push(`gap ${px(n.itemSpacing)}`);
+    const pad = paddingText(n);
+    if (pad !== "") parts.push(`padding ${pad}`);
+    parts.push(...alignText(n));
+    const notable = parts.length > 3 || kids.length > 1 || pad !== "";
+    if (!notable) return void 0;
+    let tail = "";
+    if (horizontal && !wraps && kids.length > 1) {
+      const names = kids.filter(shown).map((k) => k.name);
+      if (names.length > 1) tail = ` \u2014 ${namesList(names)} stay on one line`;
+    }
+    return `${label}: ${parts.join(", ")}${tail}${shown(n) ? "" : " (hidden by default)"}`;
+  }
+  function textRule(n, label) {
+    const parts = [];
+    const truncates = n.textTruncation === "ENDING";
+    const lines = set(n.maxLines) ? n.maxLines : void 0;
+    if (n.textAutoResize === "WIDTH_AND_HEIGHT") {
+      parts.push("one line, grows in width (no wrap)");
+      if (set(n.maxWidth)) parts.push(`up to max ${px(n.maxWidth)}`);
+    } else if (n.textAutoResize === "HEIGHT") {
+      const w = n.layoutSizingHorizontal === "FILL" ? "at the frame\u2019s width" : sizing(n, "width") !== "" ? `at ${sizing(n, "width")}` : "";
+      parts.push(`wraps${w === "" ? "" : ` ${w}`}, height grows`);
+    } else {
+      parts.push(`fixed box${n.width !== void 0 && n.height !== void 0 ? ` ${px(n.width)}\xD7${px(n.height)}` : ""}`);
+    }
+    if (truncates) parts.push(lines === void 0 ? "truncates with \u2026" : `truncates with \u2026 after ${lines} line${lines === 1 ? "" : "s"}`);
+    else if (n.textAutoResize !== "WIDTH_AND_HEIGHT" && n.layoutSizingHorizontal === "FILL" && n.textAutoResize !== "HEIGHT") parts.push("fill width");
+    return `${label}: text, ${parts.join(", ")}${shown(n) ? "" : " (hidden by default)"}`;
+  }
+  function describeLayout(root) {
+    const out = [];
+    const walk = (n, path, parentAuto) => {
+      var _a;
+      const label = path === "" ? "Root" : path;
+      if (n.type === "TEXT") {
+        if (parentAuto) out.push(textRule(n, label));
+        return;
+      }
+      if (path !== "" && parentAuto && !inFlow(n)) {
+        out.push(`${label}: absolute \u2014 outside the auto layout, placed by hand${shown(n) ? "" : " (hidden by default)"}`);
+      }
+      if (n.type === "INSTANCE" && path !== "") {
+        const w = n.layoutSizingHorizontal === "FILL" ? "fill width" : "";
+        if (w !== "" && parentAuto && inFlow(n)) out.push(`${label}: instance, ${w}`);
+        return;
+      }
+      const auto = isAutoLayout(n);
+      if (auto) {
+        const rule = frameRule(n, label);
+        if (rule !== void 0) out.push(rule);
+      }
+      for (const c of (_a = n.children) != null ? _a : []) walk(c, path === "" ? c.name : `${path}/${c.name}`, auto);
+    };
+    walk(root, "", false);
+    return out;
+  }
+  function layoutRules(source) {
+    const variants = source.variants;
+    if (variants.length === 0) return [];
+    const di = source.defaultIndex >= 0 && source.defaultIndex < variants.length ? source.defaultIndex : 0;
+    const def = variants[di];
+    if (def === void 0) return [];
+    const base = describeLayout(def);
+    if (source.shape === "single" || variants.length === 1) return base.map((s) => `- ${s}`);
+    const own = new Set(base);
+    const extra = /* @__PURE__ */ new Map();
+    let differing = 0;
+    variants.forEach((v, i) => {
+      var _a;
+      if (i === di) return;
+      const rules = describeLayout(v);
+      const fresh = rules.filter((r) => !own.has(r));
+      const missing = base.some((r) => !rules.includes(r));
+      if (fresh.length > 0 || missing) differing += 1;
+      for (const r of fresh) extra.set(r, [...(_a = extra.get(r)) != null ? _a : [], v.name]);
+    });
+    const head = differing === 0 ? `Default variant "${def.name}" (all ${variants.length} variants lay out the same):` : `Default variant "${def.name}" (${differing} of ${variants.length - 1} other variants differ \u2014 below):`;
+    const out = [head, ...base.map((s) => `- ${s}`)];
+    if (base.length === 0) out.push("- (no auto layout)");
+    const diffs = [...extra.entries()];
+    for (const [rule, names] of diffs.slice(0, MAX_DIFF_LINES)) {
+      const shownNames = names.slice(0, MAX_VARIANT_NAMES).map((n) => `"${n}"`).join(", ");
+      const more = names.length > MAX_VARIANT_NAMES ? ` +${names.length - MAX_VARIANT_NAMES} more` : "";
+      out.push(`- Only in ${shownNames}${more}: ${rule}`);
+    }
+    if (diffs.length > MAX_DIFF_LINES) out.push(`- \u2026and ${diffs.length - MAX_DIFF_LINES} more differences \u2014 read the variants in Figma.`);
+    return base.length === 0 && diffs.length === 0 ? [] : out;
+  }
+
+  // src/code.ts
+  figma.showUI(__html__, { themeColors: true, width: 340, height: 560 });
+  var post = (msg) => figma.ui.postMessage(msg);
+  function readProfile() {
+    const value = parseStored(figma.root.getSharedPluginData(NAMESPACE, Keys.profile));
+    return isProjectProfile(value) ? value : void 0;
+  }
+  async function owningComponent(node) {
+    var _a, _b, _c;
+    if (node.type === "COMPONENT_SET") return node;
+    if (node.type === "COMPONENT") {
+      return ((_a = node.parent) == null ? void 0 : _a.type) === "COMPONENT_SET" ? node.parent : node;
+    }
+    if (node.type === "INSTANCE") {
+      const main = await node.getMainComponentAsync();
+      if (main === null) return void 0;
+      return ((_b = main.parent) == null ? void 0 : _b.type) === "COMPONENT_SET" ? main.parent : main;
+    }
+    let parent = node.parent;
+    while (parent !== null && parent.type !== "PAGE" && parent.type !== "DOCUMENT") {
+      if (parent.type === "COMPONENT_SET") return parent;
+      if (parent.type === "COMPONENT") {
+        return ((_c = parent.parent) == null ? void 0 : _c.type) === "COMPONENT_SET" ? parent.parent : parent;
+      }
+      parent = parent.parent;
+    }
+    return void 0;
+  }
+  async function describeSelection() {
+    const selection = figma.currentPage.selection;
+    const page = { id: figma.currentPage.id, name: figma.currentPage.name };
+    if (selection.length === 0) return { kind: "none", page };
+    const [first] = selection;
+    if (selection.length === 1 && first !== void 0 && await owningComponent(first) === void 0) {
+      if (first.type === "SECTION" || first.type === "FRAME" && first.children.length === 0) {
+        if (readBoardRecord(first.getSharedPluginData(NAMESPACE, Keys.board)) === void 0) {
+          return { kind: "place", nodeId: first.id, name: first.name, nodeType: first.type, page };
+        }
+      }
+    }
+    if (selection.length === 1 && selection[0] !== void 0) {
+      const board = await boardAround(selection[0]);
+      if (board !== void 0) return board;
+    }
+    const owners = /* @__PURE__ */ new Map();
+    for (const node of selection) {
+      const owner = await owningComponent(node);
+      if (owner !== void 0) owners.set(owner.id, owner);
+    }
+    const [only] = owners.values();
+    if (owners.size !== 1 || only === void 0) {
+      return { kind: "not-component", count: selection.length, page };
+    }
+    const stored = parseStored(only.getSharedPluginData(NAMESPACE, Keys.type));
+    const request = readRequestRecord(parseStored(only.getSharedPluginData(NAMESPACE, Keys.request)));
+    const draft = readDraftRecord(only.getSharedPluginData(NAMESPACE, Keys.draft));
+    return {
+      kind: "component",
+      nodeId: only.id,
+      name: only.name,
+      pageName: figma.currentPage.name,
+      shape: only.type === "COMPONENT_SET" ? "set" : "single",
+      variantCount: only.type === "COMPONENT_SET" ? only.children.length : 1,
+      properties: propertiesOf(only),
+      stored: isComponentTypeRecord(stored) ? stored : void 0,
+      request,
+      // A component built new from the base (sourceNodeId "") is the designer's own from now on.
+      // A v2 record on the component itself (sourceNodeId = its own id) is not a v2: findDraft reports "same".
+      draftOf: draft && draft.sourceNodeId !== "" && draft.sourceNodeId !== only.id ? { nodeId: draft.sourceNodeId, name: draft.sourceName || "the component" } : void 0
+    };
+  }
+  async function boardAround(node) {
+    var _a;
+    let n = node;
+    while (n !== null && n.type !== "PAGE" && n.type !== "DOCUMENT") {
+      const board = readBoardRecord(n.getSharedPluginData(NAMESPACE, Keys.board));
+      if (board !== void 0) {
+        const v2 = await figma.getNodeByIdAsync(board.draftNodeId);
+        const draft = readDraftRecord((_a = v2 == null ? void 0 : v2.getSharedPluginData(NAMESPACE, Keys.draft)) != null ? _a : "");
+        const sourceNodeId = board.sourceNodeId || (draft == null ? void 0 : draft.sourceNodeId) || "";
+        const source = sourceNodeId === "" ? null : await figma.getNodeByIdAsync(sourceNodeId);
+        const sourceName = (draft == null ? void 0 : draft.sourceName) || (source == null ? void 0 : source.name) || "the component";
+        return { kind: "board", nodeId: n.id, name: n.name, sourceNodeId, sourceName };
+      }
+      n = n.parent;
+    }
+    return void 0;
+  }
+  var PROPERTY_KINDS = {
+    VARIANT: "variant",
+    TEXT: "text",
+    BOOLEAN: "boolean",
+    INSTANCE_SWAP: "instance"
+  };
+  function propertiesOf(node) {
+    let defs;
+    try {
+      defs = node.componentPropertyDefinitions;
+    } catch (e) {
+      return [];
+    }
+    return Object.entries(defs).filter(([, d]) => d.type in PROPERTY_KINDS).map(([key, d]) => {
+      var _a;
+      return {
+        name: key.replace(/#[^#]*$/, ""),
+        kind: PROPERTY_KINDS[d.type],
+        values: d.type === "VARIANT" ? [...(_a = d.variantOptions) != null ? _a : []] : []
+      };
+    });
+  }
+  function draftCandidates() {
+    return figma.currentPage.findAllWithCriteria({ sharedPluginData: { namespace: NAMESPACE, keys: [Keys.draft] } }).map((n) => ({
+      nodeId: n.id,
+      name: n.name,
+      draft: n.getSharedPluginData(NAMESPACE, Keys.draft),
+      mapping: n.getSharedPluginData(NAMESPACE, Keys.mapping)
+    }));
+  }
+  async function boardCandidates(drafts) {
+    var _a;
+    const out = /* @__PURE__ */ new Map();
+    for (const n of figma.currentPage.findAllWithCriteria({ sharedPluginData: { namespace: NAMESPACE, keys: [Keys.board] } })) {
+      out.set(n.id, { nodeId: n.id, name: n.name, board: n.getSharedPluginData(NAMESPACE, Keys.board) });
+    }
+    for (const d of drafts) {
+      const id = (_a = readDraftRecord(d.draft)) == null ? void 0 : _a.boardNodeId;
+      if (typeof id !== "string" || out.has(id)) continue;
+      const node = await figma.getNodeByIdAsync(id);
+      if (node !== null && node.type !== "PAGE" && node.type !== "DOCUMENT") {
+        out.set(id, { nodeId: id, name: node.name, board: node.getSharedPluginData(NAMESPACE, Keys.board) });
+      }
+    }
+    return [...out.values()];
+  }
+  async function sendDraft(selection) {
+    var _a, _b;
+    const sourceNodeId = selection.kind === "component" ? (_b = (_a = selection.draftOf) == null ? void 0 : _a.nodeId) != null ? _b : selection.nodeId : selection.kind === "board" ? selection.sourceNodeId : "";
+    if (sourceNodeId === "") return;
+    const drafts = draftCandidates();
+    const lookup = findDraft(sourceNodeId, drafts, await boardCandidates(drafts));
+    const layout = lookup.kind === "found" ? await layoutOf(lookup.nodeId) : [];
+    const v2Summary = lookup.kind === "found" ? await summaryOf(lookup.nodeId) : void 0;
+    post({ type: "draft", sourceNodeId, lookup, layout, v2Summary });
+  }
+  async function summaryOf(v2NodeId) {
+    const v2 = await figma.getNodeByIdAsync(v2NodeId);
+    if (v2 === null || v2.type !== "COMPONENT_SET" && v2.type !== "COMPONENT") return void 0;
+    return {
+      shape: v2.type === "COMPONENT_SET" ? "set" : "single",
+      variantCount: v2.type === "COMPONENT_SET" ? v2.children.length : 1,
+      properties: propertiesOf(v2)
+    };
+  }
+  var LAYOUT_FIELDS = [
+    "width",
+    "height",
+    "layoutMode",
+    "layoutWrap",
+    "layoutSizingHorizontal",
+    "layoutSizingVertical",
+    "layoutPositioning",
+    "itemSpacing",
+    "counterAxisSpacing",
+    "paddingTop",
+    "paddingRight",
+    "paddingBottom",
+    "paddingLeft",
+    "primaryAxisAlignItems",
+    "counterAxisAlignItems",
+    "minWidth",
+    "maxWidth",
+    "minHeight",
+    "maxHeight",
+    "textAutoResize",
+    "textTruncation",
+    "maxLines"
+  ];
+  function snapshot(node, depth = 0) {
+    const out = { type: node.type, name: node.name, visible: node.visible };
+    const src = node;
+    for (const f of LAYOUT_FIELDS) {
+      try {
+        const v = src[f];
+        if (typeof v === "string" || typeof v === "number" || v === null) out[f] = v;
+      } catch (e) {
+      }
+    }
+    if ("children" in node && node.type !== "INSTANCE" && depth < 12) {
+      out.children = node.children.map((c) => snapshot(c, depth + 1));
+    }
+    return out;
+  }
+  async function layoutOf(v2NodeId) {
+    const v2 = await figma.getNodeByIdAsync(v2NodeId);
+    if (v2 === null) return [];
+    try {
+      if (v2.type === "COMPONENT_SET") {
+        const variants = v2.children.filter((c) => c.type === "COMPONENT");
+        let def;
+        try {
+          def = v2.defaultVariant;
+        } catch (e) {
+          def = void 0;
+        }
+        const defaultIndex = Math.max(0, variants.findIndex((v) => v.id === (def == null ? void 0 : def.id)));
+        return layoutRules({ shape: "set", variants: variants.map((v) => snapshot(v)), defaultIndex });
+      }
+      if (v2.type === "COMPONENT" || v2.type === "FRAME") {
+        return layoutRules({ shape: "single", variants: [snapshot(v2)], defaultIndex: 0 });
+      }
+    } catch (e) {
+      return [];
+    }
+    return [];
+  }
+  var picking;
+  function sendPicked() {
+    const nodes = figma.currentPage.selection.filter((n) => n.id !== picking).map((n) => ({ nodeId: n.id, name: n.name, nodeType: n.type }));
+    post({ type: "pick-selection", nodes });
+  }
+  var FILE_KEY = "fileKey";
+  function fileInfo() {
+    if (typeof figma.fileKey === "string" && figma.fileKey !== "") return { fileKey: figma.fileKey, how: "api" };
+    const pasted = figma.root.getPluginData(FILE_KEY);
+    return pasted ? { fileKey: pasted, how: "pasted" } : { fileKey: void 0, how: "missing" };
+  }
+  var selectionSeq = 0;
+  var lastSelection = { kind: "none" };
+  async function sendSelection() {
+    if (picking !== void 0) {
+      sendPicked();
+      return;
+    }
+    const seq = ++selectionSeq;
+    const selection = await describeSelection();
+    if (seq !== selectionSeq) return;
+    lastSelection = selection;
+    sendProfileIfChanged();
+    post({ type: "selection", selection });
+    await sendDraft(selection);
+  }
+  var sentProfile = "";
+  function sendProfileIfChanged() {
+    const raw = figma.root.getSharedPluginData(NAMESPACE, Keys.profile);
+    if (raw === sentProfile) return;
+    sentProfile = raw;
+    post({ type: "profile", profile: readProfile() });
+  }
+  figma.on("selectionchange", () => void sendSelection());
+  var nodeTimer;
+  var onNodeChange = () => {
+    if (lastSelection.kind !== "component" && lastSelection.kind !== "board") return;
+    if (nodeTimer !== void 0) clearTimeout(nodeTimer);
+    nodeTimer = setTimeout(() => {
+      nodeTimer = void 0;
+      void sendDraft(lastSelection);
+    }, 700);
+  };
+  var watchedPage = figma.currentPage;
+  watchedPage.on("nodechange", onNodeChange);
+  figma.on("currentpagechange", () => {
+    watchedPage.off("nodechange", onNodeChange);
+    watchedPage = figma.currentPage;
+    watchedPage.on("nodechange", onNodeChange);
+    void sendSelection();
+  });
+  async function showNode(node) {
+    let page = node.parent;
+    while (page !== null && page.type !== "PAGE") page = page.parent;
+    if (page !== null && page.type === "PAGE" && page.id !== figma.currentPage.id) {
+      await figma.setCurrentPageAsync(page);
+    }
+    figma.currentPage.selection = [node];
+    figma.viewport.scrollAndZoomIntoView([node]);
+  }
+  figma.ui.onmessage = async (msg) => {
+    switch (msg.type) {
+      case "ready": {
+        const selection = await describeSelection();
+        lastSelection = selection;
+        sentProfile = figma.root.getSharedPluginData(NAMESPACE, Keys.profile);
+        post({ type: "init", profile: readProfile(), selection, fileName: figma.root.name, file: fileInfo() });
+        await sendDraft(selection);
+        return;
+      }
+      case "pick-start":
+        picking = msg.subjectNodeId;
+        sendPicked();
+        return;
+      case "pick-end": {
+        picking = void 0;
+        const node = await figma.getNodeByIdAsync(msg.subjectNodeId);
+        if (node !== null && (node.type === "COMPONENT_SET" || node.type === "COMPONENT")) {
+          await showNode(node);
+        }
+        await sendSelection();
+        return;
+      }
+      case "save-request": {
+        const node = await figma.getNodeByIdAsync(msg.nodeId);
+        if (node !== null && (node.type === "COMPONENT_SET" || node.type === "COMPONENT")) {
+          node.setSharedPluginData(NAMESPACE, Keys.request, JSON.stringify(msg.record));
+        }
+        return;
+      }
+      case "refresh":
+        await sendSelection();
+        return;
+      case "show-node": {
+        const node = await figma.getNodeByIdAsync(msg.nodeId);
+        if (node === null || node.type === "PAGE" || node.type === "DOCUMENT") {
+          figma.notify("That layer is gone \u2014 it may have been deleted.");
+          return;
+        }
+        await showNode(node);
+        return;
+      }
+      case "save-file-key":
+        figma.root.setPluginData(FILE_KEY, msg.fileKey);
+        post({ type: "file", file: fileInfo() });
+        return;
+      case "save-profile": {
+        const sent = JSON.stringify(msg.profile);
+        try {
+          figma.root.setSharedPluginData(NAMESPACE, Keys.profile, sent);
+        } catch (e) {
+          post({ type: "profile-error", message: `Couldn\u2019t save: ${e instanceof Error ? e.message : String(e)}` });
+          return;
+        }
+        const stored = readProfile();
+        if (stored === void 0 || figma.root.getSharedPluginData(NAMESPACE, Keys.profile) !== sent) {
+          post({ type: "profile-error", message: "Saved, but reading it back gave something else. Try Save again." });
+          return;
+        }
+        sentProfile = sent;
+        post({ type: "profile-saved", profile: stored });
+        return;
+      }
+      case "save-type": {
+        const node = await figma.getNodeByIdAsync(msg.nodeId);
+        if (node !== null && (node.type === "COMPONENT_SET" || node.type === "COMPONENT")) {
+          node.setSharedPluginData(NAMESPACE, Keys.type, JSON.stringify(msg.record));
+        }
+        await sendSelection();
+        return;
+      }
+      case "notify":
+        figma.notify(msg.message);
+        return;
+      case "cache-get": {
+        let value;
+        try {
+          value = await figma.clientStorage.getAsync(msg.key);
+        } catch (e) {
+          value = void 0;
+        }
+        post({ type: "cache-value", id: msg.id, value });
+        return;
+      }
+      case "cache-set":
+        await figma.clientStorage.setAsync(msg.key, msg.value).catch(() => void 0);
+        return;
+    }
+  };
+})();

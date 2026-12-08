@@ -1,0 +1,1256 @@
+/*
+  Figma-native panel. Colours come from Figma's theme variables (themeColors:
+  true), so light and dark follow the app. Fallbacks are only for a plain
+  browser preview. Depth: borders only, like Figma's own panels.
+  Type: 11px base (Figma UI), weight + colour carry hierarchy.
+  Spacing: 4px grid; panel gutter 16, group gap 24, row gap 8.
+*/
+:root {
+  --bg: var(--figma-color-bg, #fff);
+  --bg-hover: var(--figma-color-bg-hover, #f5f5f5);
+  --bg-sunken: var(--figma-color-bg-secondary, #f5f5f5);
+  --bg-selected: var(--figma-color-bg-selected, #e5f4ff);
+  --ink: var(--figma-color-text, rgba(0, 0, 0, 0.9));
+  --ink-2: var(--figma-color-text-secondary, rgba(0, 0, 0, 0.5));
+  --ink-3: var(--figma-color-text-tertiary, rgba(0, 0, 0, 0.3));
+  --ink-disabled: var(--figma-color-text-disabled, rgba(0, 0, 0, 0.3));
+  --ink-brand: var(--figma-color-text-brand, #007be5);
+  --ink-on-brand: var(--figma-color-text-onbrand, #fff);
+  --ink-danger: var(--figma-color-text-danger, #dc3412);
+  --ink-success: var(--figma-color-text-success, #009951);
+  --line: var(--figma-color-border, #e6e6e6);
+  --line-strong: var(--figma-color-border-strong, #2c2c2c);
+  --line-brand: var(--figma-color-border-brand-strong, #007be5);
+  --line-selected: var(--figma-color-border-selected, #0d99ff);
+  --brand: var(--figma-color-bg-brand, #0d99ff);
+  --brand-hover: var(--figma-color-bg-brand-hover, #007be5);
+  --brand-soft: var(--figma-color-bg-brand-tertiary, #e5f4ff);
+  --disabled-bg: var(--figma-color-bg-disabled, #d9d9d9);
+  --danger-soft: var(--figma-color-bg-danger-tertiary, #fff1ee);
+
+  --r-control: 5px;
+  --r-tile: 6px;
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--ink);
+  font:
+    11px/16px Inter,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+  font-feature-settings: 'cv11';
+  -webkit-font-smoothing: antialiased;
+}
+
+/* The panel is a fixed-height column: the screen scrolls, the foot sits below
+   it. A sticky foot over a scrolling page hid the last rows (the "Something
+   else?" field) behind it, and Figma shows no scrollbar to hint at more. */
+#app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+#app > * {
+  flex-shrink: 0;
+}
+
+/* ---------- layout ---------- */
+
+.screen {
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+  gap: 24px;
+}
+#app > .screen {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+#app > .screen > * {
+  flex-shrink: 0;
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+.foot .hint {
+  flex: 1;
+  color: var(--ink-2);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* ---------- type ---------- */
+
+h1 {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+  letter-spacing: -0.0025em;
+  text-wrap: balance;
+}
+.label {
+  font-weight: 600;
+  color: var(--ink);
+}
+.muted {
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+.caption {
+  color: var(--ink-2);
+  font-size: 11px;
+}
+p {
+  margin: 0;
+}
+code {
+  font:
+    10px/14px 'Roboto Mono',
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--bg-sunken);
+}
+
+/* ---------- base strip (top of home) ---------- */
+
+.base-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-2);
+}
+.base-strip strong {
+  color: var(--ink);
+  font-weight: 500;
+}
+.base-strip .spacer {
+  flex: 1;
+}
+
+/* ---------- controls ---------- */
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: default;
+}
+
+.btn {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--r-control);
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color 120ms var(--ease);
+}
+.btn:hover {
+  background: var(--bg-hover);
+}
+.btn:active {
+  transform: scale(0.97);
+}
+.btn-primary {
+  border-color: transparent;
+  background: var(--brand);
+  color: var(--ink-on-brand);
+}
+.btn-primary:hover {
+  background: var(--brand-hover);
+}
+.btn:disabled,
+.btn:disabled:hover {
+  border-color: transparent;
+  background: var(--disabled-bg);
+  color: var(--ink-on-brand);
+  transform: none;
+}
+.btn-secondary:disabled {
+  background: transparent;
+  border-color: var(--line);
+  color: var(--ink-disabled);
+}
+
+.link {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--ink-brand);
+  font-weight: 500;
+}
+.link:hover {
+  text-decoration: underline;
+}
+
+:focus-visible {
+  outline: 2px solid var(--line-selected);
+  outline-offset: 1px;
+}
+
+.input {
+  height: 28px;
+  width: 100%;
+  min-width: 0;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+}
+.input::placeholder {
+  color: var(--ink-3);
+}
+.input:hover {
+  border-color: var(--line);
+  background: var(--bg-sunken);
+}
+.input:focus {
+  outline: none;
+  border-color: var(--line-selected);
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--line-selected);
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+/* ---------- base choice (setup) ---------- */
+
+.choices {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: var(--r-tile);
+  overflow: hidden;
+}
+.choice {
+  display: grid;
+  grid-template-columns: 16px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.choice:last-child {
+  border-bottom: 0;
+}
+.choice:hover {
+  background: var(--bg-hover);
+}
+.choice input[type='radio'] {
+  margin: 0;
+  width: 12px;
+  height: 12px;
+  accent-color: var(--brand);
+}
+.choice .sub {
+  color: var(--ink-2);
+}
+.choice.is-on {
+  background: var(--brand-soft);
+}
+.choice .tag {
+  color: var(--ink-brand);
+  font-weight: 500;
+}
+.choice .other-input {
+  grid-column: 2 / 4;
+  margin-top: 4px;
+}
+
+/* ---------- package.json drop ---------- */
+
+.drop {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border: 1px dashed var(--line);
+  border-radius: var(--r-tile);
+  transition: border-color 120ms var(--ease), background-color 120ms var(--ease);
+}
+.drop.is-over {
+  border-color: var(--line-selected);
+  background: var(--brand-soft);
+}
+.drop .file-glyph {
+  flex: none;
+  color: var(--ink-3);
+}
+.drop .text {
+  flex: 1;
+  min-width: 0;
+}
+.drop input[type='file'] {
+  display: none;
+}
+
+.or {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-3);
+}
+.or::before,
+.or::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+details.hint-box summary {
+  list-style: none;
+  color: var(--ink-2);
+  cursor: default;
+}
+details.hint-box summary::-webkit-details-marker {
+  display: none;
+}
+details.hint-box summary::before {
+  content: '▸';
+  display: inline-block;
+  width: 12px;
+  color: var(--ink-3);
+  transition: transform 120ms var(--ease);
+}
+details.hint-box[open] summary::before {
+  transform: rotate(90deg);
+}
+details.hint-box ul {
+  margin: 6px 0 0 12px;
+  padding: 0 0 0 12px;
+  color: var(--ink-2);
+}
+details.hint-box li {
+  margin-top: 2px;
+}
+
+.result {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--r-tile);
+  background: var(--bg-sunken);
+}
+.result.is-error {
+  background: var(--danger-soft);
+  color: var(--ink-danger);
+}
+.result .pkgs {
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.result.is-found {
+  background: var(--brand-soft);
+}
+.result .found {
+  color: var(--ink);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.setup-selection {
+  color: var(--ink-2);
+}
+.setup-selection .kind-icon {
+  flex: none;
+  color: var(--ink-3);
+}
+
+/* ---------- selected component ---------- */
+
+.subject {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: 12px;
+  align-items: center;
+}
+.subject .thumb {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 48px;
+  border-radius: var(--r-tile);
+  background: var(--bg-sunken);
+}
+.subject .name {
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.subject .kind-icon {
+  display: inline-block;
+  vertical-align: -2px;
+  margin-right: 4px;
+  color: var(--ink-2);
+}
+
+.question {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-tile);
+}
+.question .ask {
+  font-size: 12px;
+  line-height: 16px;
+}
+.question .ask b {
+  font-weight: 600;
+}
+.confirmed {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.confirmed .check {
+  color: var(--ink-success);
+}
+
+/* ---------- empty selection + tiles ---------- */
+
+.prompt-empty {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--r-tile);
+  background: var(--bg-sunken);
+}
+.prompt-empty .cursor {
+  flex: none;
+  color: var(--ink-2);
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-tile);
+  background: var(--bg);
+  transition: border-color 120ms var(--ease), background-color 120ms var(--ease);
+}
+.tile:hover {
+  background: var(--bg-hover);
+}
+.tile:active {
+  transform: scale(0.97);
+}
+.tile[aria-pressed='true'] {
+  border-color: var(--line-selected);
+  box-shadow: inset 0 0 0 1px var(--line-selected);
+  background: var(--bg-selected);
+}
+.tile .name {
+  font-weight: 500;
+}
+
+/* ---------- glyphs ---------- */
+
+svg .g-line {
+  fill: none;
+  stroke: var(--ink-3);
+  stroke-width: 1;
+}
+svg .g-scrim {
+  fill: var(--bg-sunken);
+  stroke: none;
+}
+svg .g-part {
+  fill: var(--brand-soft);
+  stroke: var(--line-brand);
+  stroke-width: 1;
+}
+svg .g-part-stroke {
+  fill: var(--brand-soft);
+  stroke: var(--line-brand);
+  stroke-width: 1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+svg .g-thick {
+  fill: none;
+  stroke-width: 1.75;
+}
+svg .g-ink {
+  fill: var(--ink-2);
+  stroke: none;
+}
+svg .g-ink-soft {
+  fill: var(--ink-3);
+  stroke: none;
+}
+svg .g-row {
+  fill: var(--bg);
+  stroke: none;
+}
+svg .g-dot {
+  fill: var(--line-brand);
+}
+svg .g-knob {
+  fill: var(--bg);
+  stroke: var(--line-brand);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+  .btn:active,
+  .tile:active {
+    transform: none;
+  }
+}
+
+/* ---------- Base panel ----------
+   "Built from": your components (Figma purple, like components in the
+   layers panel) hold the base parts they render (frame icon); each part
+   shows its settings as chips and opens for choices and defaults. */
+
+.base-panel {
+  --component: var(--figma-color-text-component, #8638e5);
+  --component-soft: var(--figma-color-bg-component-tertiary, #f3ebfd);
+  --component-line: var(--figma-color-border-component, #d7bdf7);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-bottom: 16px;
+}
+.panel-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.eyebrow {
+  font-weight: 600;
+  color: var(--ink);
+}
+.panel-head .caption {
+  margin-left: auto;
+}
+.pkg-chip {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--bg-sunken);
+  font-variant-numeric: tabular-nums;
+}
+.pkg-chip code {
+  background: none;
+  padding: 0;
+  color: var(--ink);
+}
+.pkg-chip .ver {
+  color: var(--ink-2);
+}
+.base-lead {
+  margin-top: -8px;
+  color: var(--ink-2);
+  text-wrap: pretty;
+  line-height: 18px;
+}
+.legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 4px;
+  border-radius: 3px;
+  color: var(--ink);
+  font-weight: 500;
+  vertical-align: 0;
+}
+.legend svg {
+  flex: none;
+}
+.legend.is-part {
+  background: var(--bg-sunken);
+}
+.legend.is-setting {
+  background: var(--brand-soft);
+  color: var(--ink-brand);
+}
+.sub-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.sub-head .caption {
+  margin-left: auto;
+  text-align: right;
+}
+.base-panel .result {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.base-panel .result > span {
+  flex: 1;
+  text-wrap: pretty;
+}
+.base-note {
+  padding: 8px 10px;
+  border-radius: var(--r-tile);
+  background: var(--bg-sunken);
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+
+.chev {
+  flex: none;
+  color: var(--ink-2);
+  transition: transform 120ms var(--ease);
+}
+details[open] > summary .chev {
+  transform: rotate(90deg);
+}
+
+/* your components */
+.exports {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.export-card {
+  border: 1px solid var(--component-line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.export-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: var(--component-soft);
+  color: var(--component);
+}
+.export-icon {
+  flex: none;
+}
+.export-name {
+  background: none;
+  padding: 0;
+  color: var(--component);
+  font-weight: 600;
+}
+.export-tag {
+  margin-left: auto;
+  font-size: 10px;
+  opacity: 0.8;
+}
+.export-preset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  padding: 6px 10px 0;
+}
+.preset code {
+  background: none;
+  padding: 0;
+  color: var(--ink-2);
+}
+.preset b {
+  font-weight: 600;
+}
+.export-parts {
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+}
+.export-plain {
+  padding: 4px 6px;
+}
+
+/* a base part */
+.parts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.parts > .part-card {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.part-card > summary {
+  list-style: none;
+  cursor: default;
+}
+.part-card > summary::-webkit-details-marker {
+  display: none;
+}
+.part-card > summary,
+.part-card.is-bare {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 6px;
+}
+.part-card > summary:hover {
+  background: var(--bg-hover);
+}
+.part-card[open] > summary {
+  background: var(--bg-sunken);
+  border-radius: 6px 6px 0 0;
+}
+.part-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.part-icon {
+  flex: none;
+  color: var(--ink-2);
+}
+.part-name {
+  background: none;
+  padding: 0;
+  color: var(--ink);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.part-count {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.part-count .chev {
+  transform: rotate(90deg);
+}
+.part-card[open] > summary .part-count .chev {
+  transform: rotate(-90deg);
+}
+.part-card.is-bare .part-count,
+.part-card.is-plain .part-name {
+  color: var(--ink-3);
+}
+.part-doc {
+  padding-left: 18px;
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+.setting-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 2px 0 0 18px;
+}
+.setting-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--brand-soft);
+  color: var(--ink-brand);
+}
+.setting-chip code {
+  background: none;
+  padding: 0;
+  color: inherit;
+  font-weight: 500;
+}
+.chip-kind {
+  font-size: 10px;
+  opacity: 0.75;
+}
+
+/* a part, opened: every setting with its choices */
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 6px 10px 24px;
+  border-top: 1px solid var(--line);
+}
+.setting-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.setting-name {
+  justify-self: start;
+  align-self: flex-start;
+  background: none;
+  padding: 0;
+  color: var(--ink-brand);
+  font-weight: 500;
+}
+.setting-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.setting-doc {
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+.set-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.set-val,
+.set-kind {
+  padding: 0 5px;
+  border-radius: 3px;
+  font:
+    10px/16px 'Roboto Mono',
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+}
+.set-val {
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink-2);
+}
+.set-val.is-default {
+  box-shadow: inset 0 0 0 1px var(--ink);
+  color: var(--ink);
+  font-weight: 600;
+}
+.set-val.is-default::after {
+  content: ' default';
+  font-weight: 400;
+  color: var(--ink-2);
+}
+.set-kind {
+  color: var(--ink-3);
+  padding-left: 0;
+}
+
+.sources > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
+  color: var(--ink-2);
+}
+.sources > summary::-webkit-details-marker {
+  display: none;
+}
+.sources > summary:hover {
+  color: var(--ink);
+}
+.sources > summary .caption {
+  margin-left: auto;
+}
+.sources-version {
+  margin: 6px 0 0 14px;
+}
+.sources ul {
+  margin: 6px 0 0;
+  padding: 0 0 0 14px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sources a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink-brand);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.sources a:hover {
+  text-decoration: underline;
+}
+
+.skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.skeleton span {
+  height: 12px;
+  border-radius: 3px;
+  background: var(--bg-sunken);
+  animation: breathe 1.2s var(--ease) infinite alternate;
+}
+.skeleton span:nth-child(2) {
+  width: 80%;
+}
+.skeleton span:nth-child(3) {
+  width: 90%;
+}
+.skeleton span:nth-child(4) {
+  width: 60%;
+}
+@keyframes breathe {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.4;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton span {
+    animation: none;
+  }
+  .chev {
+    transition: none;
+  }
+}
+
+/* ---------- v2 draft card + prompt ----------
+   Calm status card: dashed ring while waiting, check when the draft is on
+   the page. The table reads as "Figma thing → code thing", one line each. */
+
+.draft-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-tile);
+}
+.draft-card.is-ready {
+  border-color: color-mix(in srgb, var(--ink-success) 35%, var(--line));
+}
+.draft-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.draft-title {
+  flex: 1;
+  min-width: 0;
+}
+.draft-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--ink-success);
+}
+.draft-icon.is-wait {
+  color: var(--ink-3);
+}
+.map-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.map-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  padding: 4px 0;
+  border-top: 1px solid var(--line);
+}
+.map-row:first-child {
+  border-top: 0;
+}
+.map-figma {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.map-arrow {
+  color: var(--ink-3);
+}
+.map-code {
+  overflow-wrap: anywhere;
+}
+.map-row .tag {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--brand-soft);
+  color: var(--ink-brand);
+  font-size: 10px;
+}
+.copy-status {
+  color: var(--ink-2);
+}
+.copy-status.is-ok {
+  color: var(--ink-success);
+  font-weight: 600;
+}
+.caption.is-error {
+  color: var(--ink-danger);
+}
+.prompt-text {
+  width: 100%;
+  resize: vertical;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--bg-sunken);
+  color: var(--ink);
+  font:
+    10px/14px 'Roboto Mono',
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+}
+.prompt-text:focus {
+  outline: 1px solid var(--line-selected);
+  outline-offset: -1px;
+}
+.draft-card a {
+  color: var(--ink-brand);
+}
+
+/* ---------- "What I want" + references ----------
+   The focal point of the component screen: a roomy, sunken writing field
+   (12px text, one step above the 11px UI) under a 13px label. References sit
+   below it, quieter: one line per frame with an optional "take only" field.
+   Borders only, like the rest of the panel. */
+
+.want {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.want-label {
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+  letter-spacing: -0.0025em;
+}
+.want-text {
+  width: 100%;
+  min-height: 104px;
+  resize: vertical;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-tile);
+  background: var(--bg-sunken);
+  color: var(--ink);
+  font: 12px/18px Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  transition:
+    border-color 120ms var(--ease),
+    background-color 120ms var(--ease);
+}
+.want-text::placeholder {
+  color: var(--ink-3);
+}
+.want-text:hover {
+  border-color: var(--line-strong);
+}
+.want-text:focus {
+  outline: none;
+  border-color: var(--line-selected);
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--line-selected);
+}
+.want > .caption {
+  margin-top: -2px;
+  text-wrap: pretty;
+}
+
+.refs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.ref-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ref {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ref.is-picked {
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+}
+.ref-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+}
+.ref-icon {
+  flex: none;
+  color: var(--ink-2);
+}
+.ref-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.input-quiet {
+  height: 24px;
+  margin-left: 18px; /* under the name, past the icon */
+  width: calc(100% - 18px);
+  border-color: transparent;
+  background: var(--bg-sunken);
+}
+
+.icon-btn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: -2px -4px -2px 0;
+  border: 0;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--ink-2);
+}
+.icon-btn:hover {
+  background: var(--bg-hover);
+  color: var(--ink);
+}
+
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-color: transparent;
+  padding: 0 6px 0 4px;
+  margin-left: -4px;
+  color: var(--ink-brand);
+}
+.btn-ghost:hover {
+  background: var(--brand-soft);
+}
+
+/* ---------- v2 card: table folded, rows with notes ---------- */
+
+.map-details > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
+  color: var(--ink-2);
+}
+.map-details > summary::-webkit-details-marker {
+  display: none;
+}
+.map-details > summary:hover {
+  color: var(--ink);
+}
+.map-details > .map-rows {
+  margin-top: 6px;
+}
+.map-row .tag.is-look {
+  background: var(--bg-sunken);
+  color: var(--ink-2);
+}
+.map-note {
+  flex-basis: 100%;
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+
+/* "Copy code prompt": on the v2 card, or a quiet line with the reason. */
+.code-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.code-step .caption {
+  flex: 1;
+  min-width: 140px;
+}
+.draft-card .code-step {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.saved-notice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  background: var(--brand-soft);
+  color: var(--ink);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.saved-notice > span:nth-child(2) {
+  flex: 1;
+}
+.paste-pkg {
+  width: 100%;
+  margin-top: 6px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  resize: vertical;
+}
+.tiles-more {
+  width: 100%;
+  margin-top: 8px;
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+  height: auto;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}

@@ -1,0 +1,1653 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+/*
+  Figma-native panel. Colours come from Figma's theme variables (themeColors:
+  true), so light and dark follow the app. Fallbacks are only for a plain
+  browser preview. Depth: borders only, like Figma's own panels.
+  Type: 11px base (Figma UI), weight + colour carry hierarchy.
+  Spacing: 4px grid; panel gutter 16, group gap 24, row gap 8.
+*/
+:root {
+  --bg: var(--figma-color-bg, #fff);
+  --bg-hover: var(--figma-color-bg-hover, #f5f5f5);
+  --bg-sunken: var(--figma-color-bg-secondary, #f5f5f5);
+  --bg-selected: var(--figma-color-bg-selected, #e5f4ff);
+  --ink: var(--figma-color-text, rgba(0, 0, 0, 0.9));
+  --ink-2: var(--figma-color-text-secondary, rgba(0, 0, 0, 0.5));
+  --ink-3: var(--figma-color-text-tertiary, rgba(0, 0, 0, 0.3));
+  --ink-disabled: var(--figma-color-text-disabled, rgba(0, 0, 0, 0.3));
+  --ink-brand: var(--figma-color-text-brand, #007be5);
+  --ink-on-brand: var(--figma-color-text-onbrand, #fff);
+  --ink-danger: var(--figma-color-text-danger, #dc3412);
+  --ink-success: var(--figma-color-text-success, #009951);
+  --line: var(--figma-color-border, #e6e6e6);
+  --line-strong: var(--figma-color-border-strong, #2c2c2c);
+  --line-brand: var(--figma-color-border-brand-strong, #007be5);
+  --line-selected: var(--figma-color-border-selected, #0d99ff);
+  --brand: var(--figma-color-bg-brand, #0d99ff);
+  --brand-hover: var(--figma-color-bg-brand-hover, #007be5);
+  --brand-soft: var(--figma-color-bg-brand-tertiary, #e5f4ff);
+  --disabled-bg: var(--figma-color-bg-disabled, #d9d9d9);
+  --danger-soft: var(--figma-color-bg-danger-tertiary, #fff1ee);
+
+  --r-control: 5px;
+  --r-tile: 6px;
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--ink);
+  font:
+    11px/16px Inter,
+    -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+  font-feature-settings: 'cv11';
+  -webkit-font-smoothing: antialiased;
+}
+
+/* The panel is a fixed-height column: the screen scrolls, the foot sits below
+   it. A sticky foot over a scrolling page hid the last rows (the "Something
+   else?" field) behind it, and Figma shows no scrollbar to hint at more. */
+#app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+#app > * {
+  flex-shrink: 0;
+}
+
+/* ---------- layout ---------- */
+
+.screen {
+  display: flex;
+  flex-direction: column;
+  padding: 16px;
+  gap: 24px;
+}
+#app > .screen {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+#app > .screen > * {
+  flex-shrink: 0;
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+.foot .hint {
+  flex: 1;
+  color: var(--ink-2);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* ---------- type ---------- */
+
+h1 {
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+  letter-spacing: -0.0025em;
+  text-wrap: balance;
+}
+.label {
+  font-weight: 600;
+  color: var(--ink);
+}
+.muted {
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+.caption {
+  color: var(--ink-2);
+  font-size: 11px;
+}
+p {
+  margin: 0;
+}
+code {
+  font:
+    10px/14px 'Roboto Mono',
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--bg-sunken);
+}
+
+/* ---------- base strip (top of home) ---------- */
+
+.base-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-2);
+}
+.base-strip strong {
+  color: var(--ink);
+  font-weight: 500;
+}
+.base-strip .spacer {
+  flex: 1;
+}
+
+/* ---------- controls ---------- */
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: default;
+}
+
+.btn {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--r-control);
+  border: 1px solid var(--line-strong);
+  background: transparent;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color 120ms var(--ease);
+}
+.btn:hover {
+  background: var(--bg-hover);
+}
+.btn:active {
+  transform: scale(0.97);
+}
+.btn-primary {
+  border-color: transparent;
+  background: var(--brand);
+  color: var(--ink-on-brand);
+}
+.btn-primary:hover {
+  background: var(--brand-hover);
+}
+.btn:disabled,
+.btn:disabled:hover {
+  border-color: transparent;
+  background: var(--disabled-bg);
+  color: var(--ink-on-brand);
+  transform: none;
+}
+.btn-secondary:disabled {
+  background: transparent;
+  border-color: var(--line);
+  color: var(--ink-disabled);
+}
+
+.link {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--ink-brand);
+  font-weight: 500;
+}
+.link:hover {
+  text-decoration: underline;
+}
+
+:focus-visible {
+  outline: 2px solid var(--line-selected);
+  outline-offset: 1px;
+}
+
+.input {
+  height: 28px;
+  width: 100%;
+  min-width: 0;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+}
+.input::placeholder {
+  color: var(--ink-3);
+}
+.input:hover {
+  border-color: var(--line);
+  background: var(--bg-sunken);
+}
+.input:focus {
+  outline: none;
+  border-color: var(--line-selected);
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--line-selected);
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+/* ---------- base choice (setup) ---------- */
+
+.choices {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: var(--r-tile);
+  overflow: hidden;
+}
+.choice {
+  display: grid;
+  grid-template-columns: 16px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.choice:last-child {
+  border-bottom: 0;
+}
+.choice:hover {
+  background: var(--bg-hover);
+}
+.choice input[type='radio'] {
+  margin: 0;
+  width: 12px;
+  height: 12px;
+  accent-color: var(--brand);
+}
+.choice .sub {
+  color: var(--ink-2);
+}
+.choice.is-on {
+  background: var(--brand-soft);
+}
+.choice .tag {
+  color: var(--ink-brand);
+  font-weight: 500;
+}
+.choice .other-input {
+  grid-column: 2 / 4;
+  margin-top: 4px;
+}
+
+/* ---------- package.json drop ---------- */
+
+.drop {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border: 1px dashed var(--line);
+  border-radius: var(--r-tile);
+  transition: border-color 120ms var(--ease), background-color 120ms var(--ease);
+}
+.drop.is-over {
+  border-color: var(--line-selected);
+  background: var(--brand-soft);
+}
+.drop .file-glyph {
+  flex: none;
+  color: var(--ink-3);
+}
+.drop .text {
+  flex: 1;
+  min-width: 0;
+}
+.drop input[type='file'] {
+  display: none;
+}
+
+.or {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-3);
+}
+.or::before,
+.or::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+details.hint-box summary {
+  list-style: none;
+  color: var(--ink-2);
+  cursor: default;
+}
+details.hint-box summary::-webkit-details-marker {
+  display: none;
+}
+details.hint-box summary::before {
+  content: '▸';
+  display: inline-block;
+  width: 12px;
+  color: var(--ink-3);
+  transition: transform 120ms var(--ease);
+}
+details.hint-box[open] summary::before {
+  transform: rotate(90deg);
+}
+details.hint-box ul {
+  margin: 6px 0 0 12px;
+  padding: 0 0 0 12px;
+  color: var(--ink-2);
+}
+details.hint-box li {
+  margin-top: 2px;
+}
+
+.result {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--r-tile);
+  background: var(--bg-sunken);
+}
+.result.is-error {
+  background: var(--danger-soft);
+  color: var(--ink-danger);
+}
+.result .pkgs {
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.result.is-found {
+  background: var(--brand-soft);
+}
+.result .found {
+  color: var(--ink);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.setup-selection {
+  color: var(--ink-2);
+}
+.setup-selection .kind-icon {
+  flex: none;
+  color: var(--ink-3);
+}
+
+/* ---------- selected component ---------- */
+
+.subject {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: 12px;
+  align-items: center;
+}
+.subject .thumb {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 48px;
+  border-radius: var(--r-tile);
+  background: var(--bg-sunken);
+}
+.subject .name {
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.subject .kind-icon {
+  display: inline-block;
+  vertical-align: -2px;
+  margin-right: 4px;
+  color: var(--ink-2);
+}
+
+.question {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-tile);
+}
+.question .ask {
+  font-size: 12px;
+  line-height: 16px;
+}
+.question .ask b {
+  font-weight: 600;
+}
+.confirmed {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.confirmed .check {
+  color: var(--ink-success);
+}
+
+/* ---------- empty selection + tiles ---------- */
+
+.prompt-empty {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--r-tile);
+  background: var(--bg-sunken);
+}
+.prompt-empty .cursor {
+  flex: none;
+  color: var(--ink-2);
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-tile);
+  background: var(--bg);
+  transition: border-color 120ms var(--ease), background-color 120ms var(--ease);
+}
+.tile:hover {
+  background: var(--bg-hover);
+}
+.tile:active {
+  transform: scale(0.97);
+}
+.tile[aria-pressed='true'] {
+  border-color: var(--line-selected);
+  box-shadow: inset 0 0 0 1px var(--line-selected);
+  background: var(--bg-selected);
+}
+.tile .name {
+  font-weight: 500;
+}
+
+/* ---------- glyphs ---------- */
+
+svg .g-line {
+  fill: none;
+  stroke: var(--ink-3);
+  stroke-width: 1;
+}
+svg .g-scrim {
+  fill: var(--bg-sunken);
+  stroke: none;
+}
+svg .g-part {
+  fill: var(--brand-soft);
+  stroke: var(--line-brand);
+  stroke-width: 1;
+}
+svg .g-part-stroke {
+  fill: var(--brand-soft);
+  stroke: var(--line-brand);
+  stroke-width: 1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+svg .g-thick {
+  fill: none;
+  stroke-width: 1.75;
+}
+svg .g-ink {
+  fill: var(--ink-2);
+  stroke: none;
+}
+svg .g-ink-soft {
+  fill: var(--ink-3);
+  stroke: none;
+}
+svg .g-row {
+  fill: var(--bg);
+  stroke: none;
+}
+svg .g-dot {
+  fill: var(--line-brand);
+}
+svg .g-knob {
+  fill: var(--bg);
+  stroke: var(--line-brand);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+  .btn:active,
+  .tile:active {
+    transform: none;
+  }
+}
+
+/* ---------- Base panel ----------
+   "Built from": your components (Figma purple, like components in the
+   layers panel) hold the base parts they render (frame icon); each part
+   shows its settings as chips and opens for choices and defaults. */
+
+.base-panel {
+  --component: var(--figma-color-text-component, #8638e5);
+  --component-soft: var(--figma-color-bg-component-tertiary, #f3ebfd);
+  --component-line: var(--figma-color-border-component, #d7bdf7);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-bottom: 16px;
+}
+.panel-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.eyebrow {
+  font-weight: 600;
+  color: var(--ink);
+}
+.panel-head .caption {
+  margin-left: auto;
+}
+.pkg-chip {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--bg-sunken);
+  font-variant-numeric: tabular-nums;
+}
+.pkg-chip code {
+  background: none;
+  padding: 0;
+  color: var(--ink);
+}
+.pkg-chip .ver {
+  color: var(--ink-2);
+}
+.base-lead {
+  margin-top: -8px;
+  color: var(--ink-2);
+  text-wrap: pretty;
+  line-height: 18px;
+}
+.legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 4px;
+  border-radius: 3px;
+  color: var(--ink);
+  font-weight: 500;
+  vertical-align: 0;
+}
+.legend svg {
+  flex: none;
+}
+.legend.is-part {
+  background: var(--bg-sunken);
+}
+.legend.is-setting {
+  background: var(--brand-soft);
+  color: var(--ink-brand);
+}
+.sub-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.sub-head .caption {
+  margin-left: auto;
+  text-align: right;
+}
+.base-panel .result {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.base-panel .result > span {
+  flex: 1;
+  text-wrap: pretty;
+}
+.base-note {
+  padding: 8px 10px;
+  border-radius: var(--r-tile);
+  background: var(--bg-sunken);
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+
+.chev {
+  flex: none;
+  color: var(--ink-2);
+  transition: transform 120ms var(--ease);
+}
+details[open] > summary .chev {
+  transform: rotate(90deg);
+}
+
+/* your components */
+.exports {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.export-card {
+  border: 1px solid var(--component-line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.export-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: var(--component-soft);
+  color: var(--component);
+}
+.export-icon {
+  flex: none;
+}
+.export-name {
+  background: none;
+  padding: 0;
+  color: var(--component);
+  font-weight: 600;
+}
+.export-tag {
+  margin-left: auto;
+  font-size: 10px;
+  opacity: 0.8;
+}
+.export-preset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  padding: 6px 10px 0;
+}
+.preset code {
+  background: none;
+  padding: 0;
+  color: var(--ink-2);
+}
+.preset b {
+  font-weight: 600;
+}
+.export-parts {
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+}
+.export-plain {
+  padding: 4px 6px;
+}
+
+/* a base part */
+.parts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.parts > .part-card {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.part-card > summary {
+  list-style: none;
+  cursor: default;
+}
+.part-card > summary::-webkit-details-marker {
+  display: none;
+}
+.part-card > summary,
+.part-card.is-bare {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 6px;
+}
+.part-card > summary:hover {
+  background: var(--bg-hover);
+}
+.part-card[open] > summary {
+  background: var(--bg-sunken);
+  border-radius: 6px 6px 0 0;
+}
+.part-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.part-icon {
+  flex: none;
+  color: var(--ink-2);
+}
+.part-name {
+  background: none;
+  padding: 0;
+  color: var(--ink);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.part-count {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.part-count .chev {
+  transform: rotate(90deg);
+}
+.part-card[open] > summary .part-count .chev {
+  transform: rotate(-90deg);
+}
+.part-card.is-bare .part-count,
+.part-card.is-plain .part-name {
+  color: var(--ink-3);
+}
+.part-doc {
+  padding-left: 18px;
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+.setting-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 2px 0 0 18px;
+}
+.setting-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--brand-soft);
+  color: var(--ink-brand);
+}
+.setting-chip code {
+  background: none;
+  padding: 0;
+  color: inherit;
+  font-weight: 500;
+}
+.chip-kind {
+  font-size: 10px;
+  opacity: 0.75;
+}
+
+/* a part, opened: every setting with its choices */
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 6px 10px 24px;
+  border-top: 1px solid var(--line);
+}
+.setting-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.setting-name {
+  justify-self: start;
+  align-self: flex-start;
+  background: none;
+  padding: 0;
+  color: var(--ink-brand);
+  font-weight: 500;
+}
+.setting-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.setting-doc {
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+.set-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.set-val,
+.set-kind {
+  padding: 0 5px;
+  border-radius: 3px;
+  font:
+    10px/16px 'Roboto Mono',
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+}
+.set-val {
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink-2);
+}
+.set-val.is-default {
+  box-shadow: inset 0 0 0 1px var(--ink);
+  color: var(--ink);
+  font-weight: 600;
+}
+.set-val.is-default::after {
+  content: ' default';
+  font-weight: 400;
+  color: var(--ink-2);
+}
+.set-kind {
+  color: var(--ink-3);
+  padding-left: 0;
+}
+
+.sources > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
+  color: var(--ink-2);
+}
+.sources > summary::-webkit-details-marker {
+  display: none;
+}
+.sources > summary:hover {
+  color: var(--ink);
+}
+.sources > summary .caption {
+  margin-left: auto;
+}
+.sources-version {
+  margin: 6px 0 0 14px;
+}
+.sources ul {
+  margin: 6px 0 0;
+  padding: 0 0 0 14px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sources a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink-brand);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.sources a:hover {
+  text-decoration: underline;
+}
+
+.skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.skeleton span {
+  height: 12px;
+  border-radius: 3px;
+  background: var(--bg-sunken);
+  animation: breathe 1.2s var(--ease) infinite alternate;
+}
+.skeleton span:nth-child(2) {
+  width: 80%;
+}
+.skeleton span:nth-child(3) {
+  width: 90%;
+}
+.skeleton span:nth-child(4) {
+  width: 60%;
+}
+@keyframes breathe {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.4;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton span {
+    animation: none;
+  }
+  .chev {
+    transition: none;
+  }
+}
+
+/* ---------- v2 draft card + prompt ----------
+   Calm status card: dashed ring while waiting, check when the draft is on
+   the page. The table reads as "Figma thing → code thing", one line each. */
+
+.draft-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-tile);
+}
+.draft-card.is-ready {
+  border-color: color-mix(in srgb, var(--ink-success) 35%, var(--line));
+}
+.draft-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.draft-title {
+  flex: 1;
+  min-width: 0;
+}
+.draft-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--ink-success);
+}
+.draft-icon.is-wait {
+  color: var(--ink-3);
+}
+.map-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.map-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  padding: 4px 0;
+  border-top: 1px solid var(--line);
+}
+.map-row:first-child {
+  border-top: 0;
+}
+.map-figma {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.map-arrow {
+  color: var(--ink-3);
+}
+.map-code {
+  overflow-wrap: anywhere;
+}
+.map-row .tag {
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--brand-soft);
+  color: var(--ink-brand);
+  font-size: 10px;
+}
+.copy-status {
+  color: var(--ink-2);
+}
+.copy-status.is-ok {
+  color: var(--ink-success);
+  font-weight: 600;
+}
+.caption.is-error {
+  color: var(--ink-danger);
+}
+.prompt-text {
+  width: 100%;
+  resize: vertical;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+  background: var(--bg-sunken);
+  color: var(--ink);
+  font:
+    10px/14px 'Roboto Mono',
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+}
+.prompt-text:focus {
+  outline: 1px solid var(--line-selected);
+  outline-offset: -1px;
+}
+.draft-card a {
+  color: var(--ink-brand);
+}
+
+/* ---------- "What I want" + references ----------
+   The focal point of the component screen: a roomy, sunken writing field
+   (12px text, one step above the 11px UI) under a 13px label. References sit
+   below it, quieter: one line per frame with an optional "take only" field.
+   Borders only, like the rest of the panel. */
+
+.want {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.want-label {
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 600;
+  letter-spacing: -0.0025em;
+}
+.want-text {
+  width: 100%;
+  min-height: 104px;
+  resize: vertical;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-tile);
+  background: var(--bg-sunken);
+  color: var(--ink);
+  font: 12px/18px Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  transition:
+    border-color 120ms var(--ease),
+    background-color 120ms var(--ease);
+}
+.want-text::placeholder {
+  color: var(--ink-3);
+}
+.want-text:hover {
+  border-color: var(--line-strong);
+}
+.want-text:focus {
+  outline: none;
+  border-color: var(--line-selected);
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--line-selected);
+}
+.want > .caption {
+  margin-top: -2px;
+  text-wrap: pretty;
+}
+
+.refs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.ref-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ref {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ref.is-picked {
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-control);
+}
+.ref-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 20px;
+}
+.ref-icon {
+  flex: none;
+  color: var(--ink-2);
+}
+.ref-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.input-quiet {
+  height: 24px;
+  margin-left: 18px; /* under the name, past the icon */
+  width: calc(100% - 18px);
+  border-color: transparent;
+  background: var(--bg-sunken);
+}
+
+.icon-btn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: -2px -4px -2px 0;
+  border: 0;
+  border-radius: var(--r-control);
+  background: transparent;
+  color: var(--ink-2);
+}
+.icon-btn:hover {
+  background: var(--bg-hover);
+  color: var(--ink);
+}
+
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-color: transparent;
+  padding: 0 6px 0 4px;
+  margin-left: -4px;
+  color: var(--ink-brand);
+}
+.btn-ghost:hover {
+  background: var(--brand-soft);
+}
+
+/* ---------- v2 card: table folded, rows with notes ---------- */
+
+.map-details > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
+  color: var(--ink-2);
+}
+.map-details > summary::-webkit-details-marker {
+  display: none;
+}
+.map-details > summary:hover {
+  color: var(--ink);
+}
+.map-details > .map-rows {
+  margin-top: 6px;
+}
+.map-row .tag.is-look {
+  background: var(--bg-sunken);
+  color: var(--ink-2);
+}
+.map-note {
+  flex-basis: 100%;
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+
+/* "Copy code prompt": on the v2 card, or a quiet line with the reason. */
+.code-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.code-step .caption {
+  flex: 1;
+  min-width: 140px;
+}
+.draft-card .code-step {
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.saved-notice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  background: var(--brand-soft);
+  color: var(--ink);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.saved-notice > span:nth-child(2) {
+  flex: 1;
+}
+.paste-pkg {
+  width: 100%;
+  margin-top: 6px;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 11px;
+  resize: vertical;
+}
+.tiles-more {
+  width: 100%;
+  margin-top: 8px;
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+  height: auto;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+    </style>
+  </head>
+  <body>
+    <main id="app" aria-live="polite"></main>
+    <script>
+"use strict";(()=>{var A=1;var M={"shadcn-baseui":"shadcn + Base UI","shadcn-radix":"shadcn + Radix",baseui:"Base UI",radix:"Radix","react-aria":"React Aria",mui:"MUI",other:"Other"};function ee(e,n,t=new Date){return{v:A,text:e.trim(),references:n.map(s=>({nodeId:s.nodeId,name:s.name,takeOnly:s.takeOnly.trim()})),updatedAt:t.toISOString()}}function V(e){if(e!=="")try{return JSON.parse(e)}catch{return}}var I=["Tooltip","Popover","Select","Dropdown menu","Dialog","Button","Input","Checkbox","Radio group","Switch","Tabs","Accordion","Toast","Alert","Badge","Avatar","Card","Drawer","Slider","Progress"],ln=[["Dropdown menu",["dropdown menu","dropdown","context menu","menu","action menu","kebab menu"]],["Radio group",["radio group","radio","radio button","radiobutton"]],["Tooltip",["tooltip","hint","tip"]],["Popover",["popover","popup","hover card","hovercard","flyout"]],["Select",["select","combobox","combo box","picker","listbox"]],["Dialog",["dialog","modal","alert dialog","sheet"]],["Drawer",["drawer","bottom sheet","side sheet","side panel"]],["Toast",["toast","toaster","snackbar","snack bar","sonner","notification","alert toast","toast notification"]],["Alert",["alert","banner","callout","notice","inline message","message bar"]],["Badge",["badge","tag","chip","pill"]],["Avatar",["avatar","profile picture","userpic","user picture"]],["Card",["card"]],["Slider",["slider","range slider"]],["Progress",["progress","progress bar","progressbar"]],["Checkbox",["checkbox","check box"]],["Switch",["switch","toggle"]],["Tabs",["tabs","tab","tab bar","segmented control"]],["Accordion",["accordion","collapsible","disclosure","expander"]],["Input",["input","text field","textfield","text input","field","textarea","search"]],["Button",["button","btn","cta","icon button"]]];function pn(e){return e.replace(/([a-z])([A-Z])/g,"$1 $2").toLowerCase().replace(/[^a-z]+/g," ").trim().replace(/\s+/g," ")}function $e(e){let n=e.split("/").map(t=>t.trim()).filter(Boolean).reverse();for(let t of[...n,e]){let s=` ${pn(t)} `,r;for(let[o,a]of ln)for(let d of a)s.includes(` ${d} `)&&(r===void 0||d.length>r.length)&&(r={type:o,length:d.length});if(r!==void 0)return r.type}}function xe(e){let n=e.trim(),t=I.find(o=>o.toLowerCase()===n.toLowerCase());if(t!==void 0)return t;let s=pn(n);return ln.find(([,o])=>o.includes(s))?.[0]??n}function un(e){switch(e){case"shadcn-baseui":case"baseui":return"baseui";case"shadcn-radix":case"radix":return"radix";case"react-aria":return"react-aria";case"mui":return"mui";case"other":return}}function Se(e){if(e==="shadcn-baseui")return"base-nova";if(e==="shadcn-radix")return"new-york-v4"}var G=e=>I.includes(e),ne=e=>e.trim().replace(/([a-z])([A-Z])/g,"$1-$2").toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,""),te=e=>ne(e).split("-").map(n=>n?n[0].toUpperCase()+n.slice(1):"").join(""),fn={Tooltip:["tooltip"],Popover:["popover"],Select:["select"],"Dropdown menu":["menu"],Dialog:["dialog"],Button:["button"],Input:["input"],Checkbox:["checkbox"],"Radio group":["radio-group","radio"],Switch:["switch"],Tabs:["tabs"],Accordion:["accordion"],Toast:["toast"],Alert:[],Badge:[],Avatar:["avatar"],Card:[],Drawer:["drawer","dialog"],Slider:["slider"],Progress:["progress"]},gn=e=>G(e)?fn[e]:[ne(e)],Y=["@base-ui/react","@base-ui-components/react"],hn={Tooltip:"tooltip",Popover:"popover",Select:"select","Dropdown menu":"dropdown-menu",Dialog:"dialog",Button:void 0,Input:void 0,Checkbox:"checkbox","Radio group":"radio-group",Switch:"switch",Tabs:"tabs",Accordion:"accordion",Toast:"toast",Alert:void 0,Badge:void 0,Avatar:"avatar",Card:void 0,Drawer:"dialog",Slider:"slider",Progress:"progress"};function mn(e){let n=G(e)?hn[e]:ne(e);return n?`@radix-ui/react-${n}`:void 0}var yn={Tooltip:["TooltipTrigger","Tooltip","OverlayArrow"],Popover:["DialogTrigger","Popover","OverlayArrow","Dialog"],Select:["Select","Label","Button","SelectValue","Popover","ListBox","ListBoxItem","FieldError"],"Dropdown menu":["MenuTrigger","Button","Popover","Menu","MenuItem","MenuSection","Separator"],Dialog:["DialogTrigger","ModalOverlay","Modal","Dialog","Heading"],Button:["Button"],Input:["TextField","Label","Input","Text","FieldError"],Checkbox:["Checkbox"],"Radio group":["RadioGroup","Radio","Label"],Switch:["Switch"],Tabs:["Tabs","TabList","Tab","TabPanel"],Accordion:["DisclosureGroup","Disclosure","Heading","Button","DisclosurePanel"],Toast:["ToastRegion","Toast","ToastContent","UNSTABLE_ToastRegion","UNSTABLE_Toast","UNSTABLE_ToastContent"],Alert:[],Badge:[],Avatar:[],Card:[],Drawer:["DialogTrigger","ModalOverlay","Modal","Dialog","Heading"],Slider:["Slider","Label","SliderOutput","SliderTrack","SliderThumb"],Progress:["ProgressBar","Label"]},bn=e=>G(e)?yn[e]:[te(e)],vn={Tooltip:["Tooltip"],Popover:["Popover"],Select:["Select","MenuItem"],"Dropdown menu":["Menu","MenuItem"],Dialog:["Dialog","DialogTitle","DialogContent","DialogActions"],Button:["Button"],Input:["TextField"],Checkbox:["Checkbox"],"Radio group":["RadioGroup","Radio","FormControlLabel"],Switch:["Switch"],Tabs:["Tabs","Tab"],Accordion:["Accordion","AccordionSummary","AccordionDetails"],Toast:["Snackbar","SnackbarContent","Alert"],Alert:["Alert","AlertTitle"],Badge:["Chip","Badge"],Avatar:["Avatar"],Card:["Card","CardHeader","CardContent","CardActions"],Drawer:["Drawer"],Slider:["Slider"],Progress:["LinearProgress","CircularProgress"]},wn=e=>G(e)?vn[e]:[te(e)];function kn(e,n){if(!G(n))return!0;switch(e){case"baseui":return fn[n].length>0;case"radix":return hn[n]!==void 0;case"react-aria":return yn[n].length>0;case"mui":return vn[n].length>0}}var $n=e=>ne(e),xn=["sonner","vaul","cmdk","input-otp","react-day-picker","embla-carousel-react","recharts","react-resizable-panels"];function Sn(e,n,t,s){if(Se(e)===void 0||n!=="Toast")return;let r=[...t,...s??[]].some(o=>o.name==="sonner");if(!(e==="shadcn-baseui"&&s!==void 0&&!r))return{package:"sonner",parts:["Toaster"],item:"sonner",note:e==="shadcn-baseui"?"shadcn\u2019s toast is Sonner: it wraps the third-party sonner package, not Base UI. Base UI\u2019s own Toast (@base-ui/react/toast) is the other option.":"shadcn\u2019s toast is Sonner: it wraps the third-party sonner package, not Radix."}}var O=(e,n)=>e.find(t=>t.name===n);function $t(e){let n={};for(let t of["peerDependencies","devDependencies","dependencies"]){let s=e[t];if(!(typeof s!="object"||s===null))for(let[r,o]of Object.entries(s))typeof o=="string"&&(n[r]=o)}return n}var z=(e,n)=>Object.keys(e).filter(n).sort().map(t=>({name:t,version:e[t]??""})),xt=e=>e==="@base-ui/react"||e==="@base-ui-components/react",St=e=>e==="radix-ui"||e.startsWith("@radix-ui/react-"),Tt=e=>e==="react-aria-components"||e==="react-aria"||e.startsWith("@react-aria/"),Pt=e=>e==="@mui/material"||e==="@mui/base";function It(e){return"shadcn"in e?!0:"class-variance-authority"in e&&"tailwind-merge"in e}var Rt=(e,n)=>`${e} ${n}${e===1?"":"s"}`;function Tn(e){let n;try{n=JSON.parse(e)}catch{return{ok:!1,error:{kind:"not-json",message:"This file is not valid JSON. Is it a package.json?"}}}if(typeof n!="object"||n===null||Array.isArray(n))return{ok:!1,error:{kind:"not-json",message:"This file is not a package.json."}};let t=n,s=$t(t),r=typeof t.name=="string"?t.name:"";if(Object.keys(s).length===0)return{ok:!1,error:{kind:"no-dependencies",message:"No dependencies in this file. In a monorepo, use the package.json of the component library."}};let o=z(s,xt),a=z(s,St),d=z(s,Tt),c=z(s,Pt),p=It(s),l=z(s,u=>xn.includes(u)),g=(u,m,h="")=>({ok:!0,value:{base:u,baseLabel:M[u],packages:m,extras:l,note:h,packageName:r}});if(o.length>0){let u=a.length>0?`Also uses ${Rt(a.length,"Radix package")} \u2014 mixed; Base UI chosen.`:"";return g(p?"shadcn-baseui":"baseui",o,u)}return a.length>0?g(p?"shadcn-radix":"radix",a):d.length>0?g("react-aria",d):c.length>0?g("mui",c):{ok:!0,value:{base:"other",baseLabel:M.other,packages:[],extras:l,note:"No known component library in the dependencies \u2014 pick one or type its name.",packageName:r}}}function se(e){let n;try{n=new URL(e.trim())}catch{return}if(n.protocol!=="https:"&&n.protocol!=="http:")return;if(n.hostname==="raw.githubusercontent.com")return`https://raw.githubusercontent.com${n.pathname}`;if(n.hostname!=="github.com"&&n.hostname!=="www.github.com")return;let t=n.pathname.split("/").filter(Boolean),[s,r,o,a,...d]=t;if(s===void 0||r===void 0)return;let c=r.replace(/\.git$/,""),p=`https://raw.githubusercontent.com/${s}/${c}`;if(o===void 0)return`${p}/HEAD/package.json`;if((o==="blob"||o==="tree")&&a!==void 0){let l=d.join("/");return o==="blob"?l?`${p}/${a}/${l}`:void 0:`${p}/${a}/${l?`${l}/`:""}package.json`}}var N=e=>typeof e=="object"&&e!==null,Te=e=>N(e)&&typeof e.v=="number"?e.v:void 0;function At(e){return N(e)&&e.v===A&&typeof e.sourceNodeId=="string"&&(e.createdAt===void 0||typeof e.createdAt=="string")}function Ct(e){if(!N(e)||!N(e.figma)||!N(e.code))return!1;let n=e.figma,t=e.code,s=n.kind==="layer"&&typeof n.path=="string"||n.kind==="property"&&typeof n.name=="string"&&(n.values===void 0||Array.isArray(n.values)),r=t.kind==="part"&&typeof t.name=="string"||t.kind==="prop"&&typeof t.name=="string"||t.kind==="css";return s&&r&&(e.note===void 0||typeof e.note=="string")}var Lt=["base","extension","styling"];function Et(e){let n=V(e);if(!(!N(n)||n.v!==A||!Array.isArray(n.rows)))return n.rows.filter(Ct).map(t=>({...t,source:Lt.includes(t.source)?t.source:"base"}))}function Nt(e){let n=e.figma,t=n.kind==="layer"?n.path:n.values&&n.values.length>0?`${n.name} = ${n.values.join(" / ")}`:n.name,s=e.code,r=s.kind==="part"?s.name:s.kind==="prop"?s.on?`${s.name} on ${s.on}`:s.name:"none \u2014 CSS";return{id:e.id,figma:t,code:r,source:e.source,note:e.note?.trim()??""}}var Pn=e=>e.updatedAt??e.createdAt??"";function Bt(e,n,t){let s=n===void 0?void 0:t.find(o=>o.nodeId===n);if(s!==void 0)return{nodeId:s.nodeId,name:s.name};let r;for(let o of t){let a=V(o.board);if(!N(a)||a.draftNodeId!==e||(Te(a)??0)>A)continue;let d=typeof a.updatedAt=="string"?a.updatedAt:"";(r===void 0||d>r.at)&&(r={c:o,at:d})}return r===void 0?void 0:{nodeId:r.c.nodeId,name:r.c.name}}function In(e,n,t=[]){let s,r,o=[];for(let p of n){let l=V(p.draft),g=N(l)&&l.sourceNodeId===""&&p.nodeId===e;if(!N(l)||l.sourceNodeId!==e&&!g)continue;if(p.nodeId===e&&!g){r??(r={kind:"same",nodeId:p.nodeId,name:p.name});continue}let u=Te(l);if(u!==void 0&&u>A){s??(s={kind:"newer",nodeId:p.nodeId,name:p.name});continue}At(l)&&o.push({c:p,d:l})}if(o.length===0)return s??r??{kind:"none"};o.sort((p,l)=>Pn(l.d).localeCompare(Pn(p.d)));let[a]=o;if(a===void 0)return{kind:"none"};let d=V(a.c.mapping);if((Te(d)??0)>A)return{kind:"newer",nodeId:a.c.nodeId,name:a.c.name};let c=Et(a.c.mapping);return{kind:"found",nodeId:a.c.nodeId,name:a.c.name,draft:a.d,board:Bt(a.c.nodeId,typeof a.d.boardNodeId=="string"?a.d.boardNodeId:void 0,t),rows:c?.map(Nt),others:o.length-1}}var Dt={"shadcn-baseui":"@base-ui/react",baseui:"@base-ui/react","shadcn-radix":"radix-ui",radix:"radix-ui","react-aria":"react-aria-components",mui:"@mui/material",other:void 0};function Pe(e){let n=Dt[e];return n===void 0?[]:[{name:n,version:""}]}function Rn(e,n=new Date){let t=e.detection!==void 0&&e.detection.base===e.choice?e.detection:void 0;return{v:A,base:e.choice,baseLabel:e.choice==="other"?e.otherText.trim():M[e.choice],packages:t!==void 0&&t.packages.length>0?t.packages:Pe(e.choice),...t!==void 0?{extras:t.extras}:{},componentsPath:e.componentsPath.trim()||(t!==void 0?re(t.source):""),decidedBy:t!==void 0?{how:t.how,source:t.source,note:t.note}:{how:"picked",source:"",note:""},updatedAt:n.toISOString()}}function An(e){let n=[...e.packages,...e.extras].map(s=>s.version===""?s.name:`${s.name} ${s.version}`),t=n.slice(0,3).join(", ")+(n.length>3?` +${n.length-3}`:"");return t===""?e.baseLabel:`${e.baseLabel} \xB7 ${t}`}function re(e){let n=se(e);if(n===void 0)return"";let t=new URL(n).pathname.split("/").filter(Boolean),s=t.slice(3,-1);return t[t.length-1]==="package.json"?s.join("/"):""}function C(e){return e.componentsPath.trim()||re(e.decidedBy.source)}function Cn(e){if(typeof e!="object"||e===null)return!1;let n=e;return n.v===1&&Array.isArray(n.parts)&&Array.isArray(n.sources)}var Ae="{([<",Ce="})]>";function oe(e,n){let t=0;for(let s=n;s<e.length;s++){let r=e[s],o=ie(e,s);if(o!==s){s=o-1;continue}if(r==="="&&e[s+1]===">"){s++;continue}if(Ae.includes(r))t++;else if(Ce.includes(r)&&(t--,t===0))return s+1}return e.length}function ie(e,n){let t=e[n];if(t==="/"&&e[n+1]==="/"){let s=e.indexOf(`
+`,n);return s===-1?e.length:s}if(t==="/"&&e[n+1]==="*"){let s=e.indexOf("*/",n+2);return s===-1?e.length:s+2}if(t==='"'||t==="'"||t==="`"){for(let s=n+1;s<e.length;s++)if(e[s]==="\\")s++;else if(e[s]===t)return s+1;return e.length}return n}function H(e,n){let t=[],s=0,r=0;for(let o=0;o<e.length;o++){let a=ie(e,o);if(a!==o){o=a-1;continue}let d=e[o];if(d==="="&&e[o+1]===">"){o++;continue}Ae.includes(d)?s++:Ce.includes(d)?s--:s===0&&e.startsWith(n,o)&&(t.push(e.slice(r,o)),r=o+n.length,o+=n.length-1)}return t.push(e.slice(r)),t.map(o=>o.trim()).filter(o=>o!=="")}function ae(e,n,t){let s=0;for(let r=t;r<e.length;r++){let o=ie(e,r);if(o!==r){r=o-1;continue}let a=e[r];if(a==="="&&e[r+1]===">"){r++;continue}if(s===0&&a===n)return r;Ae.includes(a)?s++:Ce.includes(a)&&s--}return-1}function Ln(e,n){let s=e.slice(0,n).replace(/(export\s+|declare\s+)*$/,"").trimEnd();if(!s.endsWith("*/"))return"";let r=s.lastIndexOf("/**");return r===-1?"":s.slice(r)}function En(e){return e.replace(/^\/\*\*/,"").replace(/\*\/$/,"").split(`
+`).map(n=>n.replace(/^\s*\*\s?/,"").trimEnd())}function Re(e){let n=[];for(let t of En(e)){if(t.startsWith("@"))break;if(t.trim()===""){if(n.length)break;continue}n.push(t.trim())}return n.join(" ").replace(/`([^`]*)`/g,"$1").replace(/\[([^\]]*)\]\([^)]*\)/g,"$1")}function Mt(e){for(let n of En(e)){let t=/^@default(?:Value)?\s+(.+)$/.exec(n.trim());if(t?.[1]!==void 0)return Ot(t[1].trim())}}var Ot=e=>e.replace(/^(['"`])(.*)\1$/,"$2");function Le(e){let n=[],t=0,s="";for(;t<e.length;){let r=e[t];if(/\s|;|,/.test(r)){t++;continue}if(e.startsWith("/**",t)){let l=e.indexOf("*/",t);s=e.slice(t,l===-1?e.length:l+2),t=l===-1?e.length:l+2;continue}let o=ie(e,t);if(o!==t&&e[t]==="/"){t=o;continue}let a=ae(e,";",t);a===-1&&(a=e.length);let d=e.slice(t,a).trim();t=a+1;let c=s;s="";let p=/^(?:readonly\s+)?(['"]?)([\w$-]+)\1(\?)?\s*:\s*([\s\S]+)$/.exec(d);p!==null&&n.push({name:p[2],optional:p[3]==="?",type:p[4].replace(/\s+/g," ").trim(),doc:c?Re(c):"",defaultValue:c?Mt(c):void 0})}return n}function jt(e){let n=[],t=/\bnamespace\s+([\w$]+)\s*\{/g,s;for(;(s=t.exec(e))!==null;){let r=s.index+s[0].length-1,o=oe(e,r);n.push([r,o,s[1]]),t.lastIndex=o}return n}function Ie(e){let n=new Map;for(let t of e.split(",")){let s=t.replace(/^\s*type\s+/,"").trim();if(!s)continue;let r=/^([\w$]+)(?:\s+as\s+([\w$]+))?$/.exec(s);r&&n.set(r[2]??r[1],r[1])}return n}function Nn(e){let n=new Map,t=[],s=new Map,r=new Map,o=new Map,a=new Map,d=new Map,c=/\bimport\s+(type\s+)?([\s\S]*?)\s+from\s+['"]([^'"]+)['"]/g;for(let u of e.matchAll(c)){let m=u[2].trim(),h=u[3],b=/^\*\s+as\s+([\w$]+)$/.exec(m);if(b){n.set(b[1],{from:h,imported:"*"});continue}let y=m.indexOf("{"),k=(y===-1?m:m.slice(0,y)).replace(/,\s*$/,"").trim();if(k&&/^[\w$]+$/.test(k)&&n.set(k,{from:h,imported:"default"}),y!==-1){let v=m.slice(y+1,m.lastIndexOf("}"));for(let[S,T]of Ie(v))n.set(S,{from:h,imported:T})}}let p=/\bexport\s+(?:type\s+)?(\*(?:\s+as\s+([\w$]+))?|\{([^}]*)\})\s+from\s+['"]([^'"]+)['"]/g;for(let u of e.matchAll(p)){let m=u[4];u[1].startsWith("*")?t.push({from:m,names:new Map,namespaceAs:u[2],star:u[2]===void 0}):t.push({from:m,names:Ie(u[3]),namespaceAs:void 0,star:!1})}for(let u of e.matchAll(/\bexport\s+(?:type\s+)?\{([^}]*)\}\s*;/g))for(let[m,h]of Ie(u[1]))s.set(m,h);let l=jt(e),g=u=>l.find(([m,h])=>u>m&&u<h);for(let u of e.matchAll(/\binterface\s+([\w$]+)/g)){let m=u.index,h=u[1],b=ae(e,"{",m+u[0].length);if(b===-1)continue;let y=e.slice(m+u[0].length,b),k=oe(e,b),v=/^\s*(?:<[\s\S]*?>)?\s*extends\s+([\s\S]+)$/.exec(y),S="",T=y.trim();if(T.startsWith("<")){let cn=T.slice(oe(T,0)).trim();cn.startsWith("extends")&&(S=cn.slice(7))}else v&&(S=v[1]);let R=g(m),W=R?`${R[2]}.${h}`:h,q=r.get(W),an=Le(e.slice(b+1,k-1)),dn=H(S,",");r.set(W,{name:W,heritage:q?[...q.heritage,...dn]:dn,members:q?[...q.members,...an]:an,doc:q?.doc||Re(Ln(e,m))})}for(let u of e.matchAll(/(^|[\s;{}])type\s+([\w$]+)\s*(<)?/g)){let m=(u.index??0)+u[1].length,h=u[2],b=m+u[0].length-u[1].length;u[3]==="<"&&(b=oe(e,b-1));let y=e.slice(b),k=/^\s*=/.exec(y);if(!k)continue;let v=b+k[0].length,S=ae(e,";",v),T=g(m);(S===-1||T&&S>T[1])&&(S=T?T[1]-1:e.length);let R=e.slice(v,S).replace(/\s+/g," ").trim();T?a.set(`${T[2]}.${h}`,R):o.set(h,R)}for(let u of e.matchAll(/\b(?:declare|export\s+default)\s+(?:const|function)\s+([\w$]+)/g)){if(g(u.index))continue;let m=u[1],h=u.index+u[0].length,b=ae(e,";",h);b===-1&&(b=e.length),d.set(m,{text:e.slice(h,b).replace(/\s+/g," ").trim(),doc:Re(Ln(e,u.index))})}return{imports:n,reExports:t,localExports:s,interfaces:r,aliases:o,namespaceAliases:a,declarations:d}}function de(e){let n=H(e.replace(/^\(|\)$/g,""),"|").filter(s=>s!=="undefined"&&s!=="null");if(n.length===0)return;let t=[];for(let s of n){let r=/^(['"])(.*)\1$/.exec(s);if(!r)return;t.push(r[2])}return t}function Bn(e){let n;try{n=JSON.parse(e)}catch{return}let t=n.files?.find(s=>typeof s.content=="string");if(!(t===void 0||typeof t.content!="string"))return _t(t.content)}function _t(e){let n=new Map,t=new Map;for(let d of e.matchAll(/import\s+\{([^}]*)\}\s+from\s+["']([^"']+)["']/g)){let c=d[2],p=!c.startsWith(".")&&!c.startsWith("@/")&&c!=="react";for(let l of d[1].split(",")){let g=/^\s*([\w$]+)\s+as\s+([\w$]+)\s*$/.exec(l);g&&(n.set(g[2],g[1]),p&&/^[A-Z]/.test(g[1])&&t.set(g[2],g[1]))}}for(let d of e.matchAll(/import\s+\*\s+as\s+([\w$]+)\s+from\s+["']([^"']+)["']/g)){let c=d[1];n.set(c,c.replace(/Primitive$/,""))}let s=new Set;for(let d of e.matchAll(/export\s*\{([^}]*)\}/g))for(let c of d[1].split(",")){let p=c.trim().split(/\s+as\s+/).pop()?.trim();p&&s.add(p)}let r=/(?:^|\n)(?:export\s+)?(?:function\s+([A-Z][\w$]*)\s*\(|const\s+([A-Z][\w$]*)\s*=\s*(?:\(|(?:React\.)?forwardRef\b))/g,o=[...e.matchAll(r)].map(d=>({name:d[1]??d[2],at:d.index??0})),a=[];return o.forEach(({name:d,at:c},p)=>{if(s.size>0&&!s.has(d))return;let l=e.slice(c,o[p+1]?.at??e.length),g=[];for(let b of l.matchAll(/<([\w$]+)\.([A-Z][\w$]*)/g)){let y=n.get(b[1]);if(y===void 0)continue;let k=`${y}.${b[2]}`;g.includes(k)||g.push(k)}for(let b of l.matchAll(/<([A-Z][\w$]*)[\s/>]/g)){let y=t.get(b[1]);y!==void 0&&!g.includes(y)&&g.push(y)}let u={},m=/\(\s*\{([\s\S]*?)\}\s*:/.exec(l);if(m)for(let b of m[1].matchAll(/([\w$]+)\s*=\s*("[^"]*"|'[^']*'|[\w.-]+)/g))u[b[1]]=b[2].replace(/^["']|["']$/g,"");let h=/className=\{cn\(\s*["'`]([^"'`]*)["'`]/.exec(l)?.[1]??/className=["']([^"']*)["']/.exec(l)?.[1]??/cn\(\s*["'`]([^"'`]*)["'`]/.exec(l)?.[1]??"";a.push({name:d,wraps:g,defaults:u,className:h.replace(/\s+/g," ").trim()})}),a}var B="https://cdn.jsdelivr.net/npm",Be="https://data.jsdelivr.com/v1/packages/npm",Dn="https://ui.shadcn.com/r/styles",Hn="ds_loop:base:v1:",Wt=1440*60*1e3,Ht=80,E=class extends Error{},le=class extends Error{};async function Un(e,n,t){let s=un(e.base);if(s===void 0)return{ok:!1,error:{kind:"no-sources",message:`No open sources for \u201C${e.baseLabel}\u201D. The plan prompt names the library, and the agent reads it in the repo.`}};let r=new Ne(t),o=Se(e.base);try{let a=Sn(e.base,n,e.packages,e.extras);if(a!==void 0&&o!==void 0)return{ok:!0,value:await r.thirdParty(e,n,o,a,t)};if(!kn(s,n))return o!==void 0?{ok:!0,value:await r.wrapperOnly(e,n,o,s,t)}:{ok:!1,error:{kind:"not-found",message:`${e.baseLabel} has no ${n} primitive \u2014 it is plain HTML, so there are no base parts to read.`}};let d=await r.choosePackage(e,n,s);if(d===void 0)return{ok:!1,error:{kind:"not-found",message:`Radix has no ${n} primitive \u2014 shadcn builds it on plain HTML, so there are no base parts to read.`}};let c=await r.resolveVersion(d.name,d.version),p=`${Hn}spec:${e.base}:${d.name}@${c}:${n.toLowerCase()}`,l=await t.cache?.get(p);if(Cn(l))return{ok:!0,value:l};let g=s==="baseui"?await r.namespaceParts(d.name,c,gn(n).map(b=>`${b}/index.d.ts`),n):s==="radix"?await r.namespaceParts(d.name,c,["dist/index.d.ts"],n):s==="react-aria"?await r.namedParts(d.name,c,bn(n)):await r.muiParts(d.name,c,wn(n));if(g.length===0)throw new E;let u=[...r.notes],m;o!==void 0&&(m=await r.shadcn(o,n),m===void 0&&u.push(`shadcn has no ${n} in the ${o} style \u2014 only the base parts below.`));let h={v:1,base:e.base,baseLabel:e.baseLabel,type:n,package:{name:d.name,range:d.version,version:c},parts:g,wrapper:m,sources:r.sources(),notes:u,readAt:(t.now?.()??new Date).toISOString()};return await t.cache?.set(p,h),{ok:!0,value:h}}catch(a){if(a instanceof le)return{ok:!1,error:{kind:"network",message:`Couldn\u2019t reach ${a.message}. Check the connection and try again.`}};if(a instanceof E){let d=r.chosen?`${r.chosen.name} ${r.chosen.version}`:e.baseLabel;return{ok:!1,error:{kind:"not-found",message:`Couldn\u2019t find ${n} in ${d}.`}}}throw a}}var Ut=new Set(["children","className","style","render","ref","key","id","slot","asChild","handle","payload","container","forceMount","triggerId","anchor","collisionBoundary","collisionPadding","collisionAvoidance","positionMethod","trackAnchor","name","form","value","items","dir","lang","hidden","tabIndex","translate","inert","nonce","isEntering","isExiting","keepMounted","nativeButton","actionsRef","focusableWhenDisabled","boundaryElement","scrollRef","shouldUpdatePosition","maxHeight","hideWhenDetached","avoidCollisions","arrowPadding","sticky","updatePositionStrategy","disableAnchorTracking","finalFocus","initialFocus","modal","shouldFlip","shouldCloseOnInteractOutside","isKeyboardDismissDisabled","containerPadding","arrowBoundaryOffset","textValue","autoFocus","excludeFromTabOrder","type","href","target","rel","download","ping","referrerPolicy","routerOptions","hrefLang","formAction","formEncType","formMethod","formNoValidate","formTarget","preventFocusOnPress","validationBehavior","autoComplete","inputMode","enterKeyHint","pattern","spellCheck","onAction","selectedKey","selectedKeys","disabledKeys","validate","expandedKeys","dependencies","layout"]),Ft=e=>!Ut.has(e)&&!/^on[A-Z]/.test(e)&&!/Ref$/.test(e)&&!/^(aria|data)-/.test(e)&&!/^default[A-Z]/.test(e)&&!/^(UNSTABLE|UNSAFE|unstable)_/.test(e),Kt=new Set(["placeholder","label","description","orientation"]),Mn={enum:0,number:1,boolean:2,string:3},Ne=class{constructor(n){this.notes=[];this.texts=new Map;this.modules=new Map;this.pkgs=new Map;this.used=new Map;this.fetches=0;this.options=n}sources(){return[...this.used.values()]}use(n,t){if(this.used.has(n))return;let s=t==="registry"?n.replace(`${Dn}/`,"shadcn "):n.replace(/^https:\/\/cdn\.jsdelivr\.net\/npm\/((?:@[^/]+\/)?[^@/]+)@[^/]+\//,"$1/");this.used.set(n,{url:n,label:s,kind:t})}text(n){let t=this.texts.get(n);if(t===void 0){if(++this.fetches>Ht)return Promise.resolve(void 0);t=this.options.fetchText(n).then(s=>{if(s.ok)return s.text;if(!(s.status===404||s.status===403))throw new le(new URL(n).host)}),this.texts.set(n,t)}return t}async module(n){if(this.modules.has(n))return this.modules.get(n);let t=await this.text(n),s=t===void 0?void 0:Nn(t);return this.modules.set(n,s),s}async choosePackage(n,t,s){let r=o=>O(n.packages,o)??{name:o,version:""};switch(s){case"baseui":return Y.map(a=>O(n.packages,a)).find(a=>a!==void 0)??r(Y[0]);case"react-aria":return r("react-aria-components");case"mui":return r("@mui/material");case"radix":{let o=mn(t);if(o===void 0)return;let a=O(n.packages,o);if(a)return a;let d=O(n.packages,"radix-ui");if(d){let c=await this.resolveVersion("radix-ui",d.version),p=await this.pkg("radix-ui",c),l=_n(p.json,o);if(l)return this.notes.push(`Read through radix-ui ${c}, which pins ${o} ${l}.`),{name:o,version:l}}return{name:o,version:""}}}}async resolveVersion(n,t){let s=Yt(t);if(/^\d+\.\d+\.\d+(-[\w.]+)?$/.test(s))return s;let r=`${Hn}resolve:${n}@${s}`,o=(this.options.now?.()??new Date).getTime(),a=await this.options.cache?.get(r);if(a&&typeof a.version=="string"&&typeof a.at=="number"&&o-a.at<Wt)return a.version;let d=`${Be}/${n}/resolved?specifier=${encodeURIComponent(s)}`,c=await this.text(d),p=c===void 0?void 0:JSON.parse(c).version;if(typeof p!="string")throw this.chosen={name:n,version:t||"latest"},new E;return await this.options.cache?.set(r,{version:p,at:o}),p}pkg(n,t){let s=`${n}@${t}`,r=this.pkgs.get(s);return r===void 0&&(r=this.text(`${B}/${s}/package.json`).then(o=>{if(o===void 0)throw new E;return{name:n,version:t,json:JSON.parse(o)}}),this.pkgs.set(s,r)),r}async namespaceParts(n,t,s,r){this.chosen={name:n,version:t};let o=[];for(let a of s){let d=`${B}/${n}@${t}/${a}`,c=await this.module(d);if(c===void 0)continue;this.use(d,"types");let p=c.reExports.find(u=>u.namespaceAs!==void 0&&/parts/.test(u.from));if(p?.namespaceAs){let u=ce(d,p.from),m=await this.module(u);if(m===void 0)continue;this.use(u,"types");for(let h of m.reExports)for(let[b,y]of h.names){if(!/^[A-Z]/.test(b))continue;let k=ce(u,h.from),v=await this.part(`${p.namespaceAs}.${b}`,k,y);v&&o.push(v)}continue}let l=u=>{let m=c.localExports.get(u)??u;if(m!==u)return m;let h=c.declarations.get(m)?.text??"",b=/^:\s*typeof\s+([\w$]+)$/.exec(h);if(b)return b[1];let y=[...c.declarations].filter(([k,v])=>k!==m&&k.length>m.length&&v.text===h).map(([k])=>k);return y.find(k=>k.endsWith(m))??y[0]},g=[...c.localExports.keys()].filter(u=>/^[A-Z]/.test(u)&&!u.endsWith("Props")).map(u=>[u,l(u)]).filter(u=>u[1]!==void 0);if(g.length>0){let u=[...c.declarations.keys()];g.sort((h,b)=>u.indexOf(h[1])-u.indexOf(b[1]));let m=l("Root")??te(r);for(let[h,b]of g){let y=await this.part(`${m}.${h}`,d,b);y&&o.push(y)}continue}for(let u of await this.exportedComponents(d,c)){let m=await this.part(u,d,u);m&&o.push(m)}}return o}async exportedComponents(n,t,s=0){let r=[...t.declarations.keys()].filter(o=>/^[A-Z]/.test(o));if(s>2)return r;for(let o of t.reExports)if(o.star){let a=ce(n,o.from),d=await this.module(a);d&&r.push(...await this.exportedComponents(a,d,s+1))}else for(let a of o.names.keys())/^[A-Z]/.test(a)&&!a.endsWith("Props")&&r.push(a);return[...new Set(r)]}async namedParts(n,t,s){this.chosen={name:n,version:t};let r=await this.pkg(n,t),o=Wn(r.json,".");if(o===void 0)throw new E;let a=`${B}/${n}@${t}/${o}`,d=[],c=0;for(let p of s){let l=await this.findExport(a,p,0);if(l===void 0){c++;continue}let g=await this.part(p,l.url,l.name);g&&d.push(g)}if(c===s.length)throw new E;return d}async muiParts(n,t,s){this.chosen={name:n,version:t};let r=[];for(let o of s){let a=`${B}/${n}@${t}/${o}/${o}.d.ts`;if(await this.module(a)===void 0)continue;let c=await this.part(o,a,o);c&&r.push(c)}return r}async part(n,t,s){let r=await this.findExport(t,s,0);if(r===void 0)return;let o=this.propsTypeOf(r.mod,r.name);if(o===void 0)return;this.use(r.url,"types");let a=new Map;await this.collect(r.url,r.mod,o,a,0);let d=[];for(let{member:p,url:l}of a.values()){if(!Ft(p.name))continue;let g=await this.module(l);if(g===void 0)continue;let u=await this.valueShape(l,g,p.type,0);u!==void 0&&(u.kind==="string"&&!Kt.has(p.name)||(this.use(l,"types"),d.push({name:p.name,kind:u.kind,values:u.values,defaultValue:p.defaultValue??"",description:p.doc})))}d.sort((p,l)=>Mn[p.kind]-Mn[l.kind]);let c=r.mod.declarations.get(r.name);return{name:n,description:c?.doc??"",props:d,source:r.url}}propsTypeOf(n,t){let s=n.declarations.get(t),r=s?/\b([\w$]+(?:\.[\w$]+)?Props)\b/.exec(s.text)?.[1]:void 0;if(r!==void 0&&r!=="Props")return r;if(n.interfaces.has(`${t}Props`)||n.aliases.has(`${t}Props`))return`${t}Props`;if(n.namespaceAliases.has(`${t}.Props`))return`${t}.Props`}async findExport(n,t,s){if(s>6)return;let r=await this.module(n);if(r===void 0)return;let o=r.localExports.get(t)??t;if(r.declarations.has(o)||r.interfaces.has(o)||r.aliases.has(o))return{url:n,mod:r,name:o};let a=r.imports.get(o);if(a&&a.imported!=="*"){let d=await this.resolveSpecifier(n,a.from);if(d)return this.findExport(d,a.imported==="default"?"default":a.imported,s+1)}for(let d of r.reExports){let c=d.names.get(t);if(c!==void 0){let p=await this.resolveSpecifier(n,d.from);if(p)return this.findExport(p,c,s+1)}}for(let d of r.reExports){if(!d.star)continue;let c=await this.resolveSpecifier(n,d.from);if(!c)continue;let p=await this.findExport(c,t,s+1);if(p)return p}}async lookupType(n,t,s){if(t.interfaces.has(s)||t.aliases.has(s))return{url:n,mod:t,name:s};if(t.namespaceAliases.get(s)!==void 0)return{url:n,mod:t,name:s};let o=s.indexOf(".");if(o!==-1){let d=s.slice(0,o),c=s.slice(o+1),p=t.imports.get(d);if(p?.imported==="*"){let l=await this.resolveSpecifier(n,p.from);return l?this.findExport(l,c,0):void 0}return}let a=t.imports.get(s);if(a&&a.imported!=="*"){let d=await this.resolveSpecifier(n,a.from);return d?this.findExport(d,a.imported,0):void 0}}async collect(n,t,s,r,o,a,d){if(o>8)return;let c=s.trim();for(;c.startsWith("(")&&c.endsWith(")");)c=c.slice(1,-1).trim();let p=H(c,"&");if(p.length>1){for(let v of p)await this.collect(n,t,v,r,o+1,a,d);return}if(c.startsWith("{")){for(let v of Le(c.slice(1,-1)))On(r,v,n,a,d);return}let l=/^([\w$.]+)\s*(?:<([\s\S]*)>)?$/.exec(c);if(l===null)return;let g=l[1],u=l[2]!==void 0?H(l[2],","):[],m=g.replace(/^React\./,"");if(m==="Omit"&&u[0]){let v=new Set(de(u[1]??"")??[]),S=new Set([...d??[],...v]);return this.collect(n,t,u[0],r,o+1,a,S)}if(m==="Pick"&&u[0]){let v=new Set(de(u[1]??"")??[]),S=a?new Set([...v].filter(T=>a.has(T))):v;return this.collect(n,t,u[0],r,o+1,S,d)}if(["Partial","Readonly","Required","NonNullable"].includes(m)&&u[0])return this.collect(n,t,u[0],r,o+1,a,d);if(/^ComponentProps(WithoutRef|WithRef)?$/.test(m)&&u[0]){let v=/^typeof\s+([\w$.]+)$/.exec(u[0].trim());if(!v)return;let S=v[1],T=S.split(".").pop()??"";if(/^[a-z]/.test(T))return;let R=S.includes(".")?await this.lookupType(n,t,S):await this.findExport(n,S,0);if(!R)return;let W=this.propsTypeOf(R.mod,R.name);W&&await this.collect(R.url,R.mod,W,r,o+1,a,d);return}if(Vt(g))return;let h=await this.lookupType(n,t,g);if(!h)return;let b=h.mod.namespaceAliases.get(h.name);if(b!==void 0)return this.collect(h.url,h.mod,b,r,o+1,a,d);let y=h.mod.interfaces.get(h.name);if(y){for(let v of y.members)On(r,v,h.url,a,d);for(let v of y.heritage)await this.collect(h.url,h.mod,v,r,o+1,a,d);return}let k=h.mod.aliases.get(h.name);k!==void 0&&await this.collect(h.url,h.mod,k,r,o+1,a,d)}async valueShape(n,t,s,r){if(r>4)return;let o=H(s.replace(/^\((.*)\)$/,"$1"),"|").filter(l=>l!=="undefined"&&l!=="null"),a=[],d=new Set;for(let l of o){let g=/^(['"])(.*)\1$/.exec(l);if(g){a.push(g[2]);continue}if(l==="boolean"||l==="true"||l==="false")d.add("boolean");else if(l==="number"||/^\d+$/.test(l))d.add("number");else if(l==="string")d.add("string");else if(jn(l))d.add("function");else{let u=await this.resolveNamedType(n,t,l,r);u===void 0?d.add("other"):u.kind==="enum"?a.push(...u.values):d.add(u.kind)}}d.delete("function");let c=[...new Set(a)];if(d.has("other"))return;if(d.size===0)return c.length?{kind:"enum",values:c}:void 0;if(c.length>0)return d.size===1&&d.has("string")?{kind:"enum",values:c}:void 0;if(d.size>1)return;let[p]=d;return p?{kind:p,values:[]}:void 0}async resolveNamedType(n,t,s,r){let o=/^\(?typeof\s+([\w$]+)\)?\[number\]$/.exec(s);if(o){let p=t.declarations.get(o[1])?.text??"",l=/\[([^\]]*)\]/.exec(p)?.[1],g=l===void 0?void 0:de(l.split(",").join("|"));return g?{kind:"enum",values:g}:void 0}let a=/^([\w$.]+)\[['"]([\w$]+)['"]\]$/.exec(s);if(a){let p=new Map;await this.collect(n,t,a[1],p,0,new Set([a[2]]));let l=p.values().next().value;if(l===void 0)return;let g=await this.module(l.url);return g?this.valueShape(l.url,g,l.member.type,r+1):void 0}if(!/^[\w$.]+$/.test(s))return;let d=await this.lookupType(n,t,s),c=d?.mod.aliases.get(d.name);if(!(d===void 0||c===void 0))return jn(c)?{kind:"function",values:[]}:this.valueShape(d.url,d.mod,c,r+1)}async resolveSpecifier(n,t){if(t.startsWith("."))return this.relativeDts(n,t);let s=/^((?:@[^/]+\/)?[^/]+)(?:\/(.+))?$/.exec(t);if(!s)return;let r=s[1];if(Gt(r))return;let o=zt(n);if(!o)return;let a=o.name===r?o.version:void 0;if(a===void 0){let l=await this.pkg(o.name,o.version),g=_n(l.json,r);if(g===void 0||(a=await this.resolveVersion(r,g).catch(u=>{if(!(u instanceof E))throw u}),a===void 0))return}let d=await this.pkg(r,a),c=s[2]?`./${s[2]}`:".",p=Wn(d.json,c);return p!==void 0?`${B}/${r}@${a}/${p}`:s[2]?this.relativeDts(`${B}/${r}@${a}/`,`./${s[2]}`):`${B}/${r}@${a}/index.d.ts`}async relativeDts(n,t){let s=ce(n,t);if(/\.d\.[mc]?ts$/.test(s))return s;let r=`${s}.d.ts`;if(await this.text(r)!==void 0)return r;let o=`${s}/index.d.ts`;if(await this.text(o)!==void 0)return o}async thirdParty(n,t,s,r,o){let a=O([...n.packages,...n.extras??[]],r.package),d=a?.version??"",c=await this.resolveVersion(r.package,d),p=await this.namedParts(r.package,c,r.parts),l=await this.shadcn(s,r.item),g=[r.note,...this.notes];return a===void 0&&g.push(`${r.package} isn\u2019t in this file\u2019s profile, so the latest was read. Built on \u2192 Change \u2192 read package.json again to pin the version.`),l===void 0&&g.push(`shadcn has no ${r.item} in the ${s} style.`),{v:1,base:n.base,baseLabel:n.baseLabel,type:t,package:{name:r.package,range:d,version:c},parts:p,wrapper:l,sources:this.sources(),notes:g,readAt:(o.now?.()??new Date).toISOString()}}async wrapperOnly(n,t,s,r,o){let a=r==="baseui"?Y[0]:"radix-ui",d=O(n.packages,a)??(r==="baseui"?Y.map(g=>O(n.packages,g)).find(g=>g!==void 0):void 0)??{name:a,version:""},c=await this.resolveVersion(d.name,d.version),p=await this.shadcn(s,t);if(p===void 0)throw this.chosen={name:`shadcn ${s}`,version:""},new E;let l=r==="baseui"?"Base UI":"Radix";return{v:1,base:n.base,baseLabel:n.baseLabel,type:t,package:{name:d.name,range:d.version,version:c},parts:[],wrapper:p,sources:this.sources(),notes:[`${l} has no ${t} part \u2014 shadcn builds it on plain HTML. The shadcn file below is the starting point.`,...this.notes],readAt:(o.now?.()??new Date).toISOString()}}async shadcn(n,t){let s=`${Dn}/${n}/${$n(t)}.json`,r=await this.text(s);if(r===void 0)return;let o=Bn(r);if(o!==void 0)return this.use(s,"registry"),{style:n,url:s,parts:o}}};function On(e,n,t,s,r){s&&!s.has(n.name)||r?.has(n.name)||e.has(n.name)||e.set(n.name,{member:n,url:t})}var qt=/^(React\.|JSX\.)|^(BaseUIComponentProps|NativeButtonProps|GlobalDOMAttributes|DOMProps|AriaLabelingProps|RenderProps|StyleRenderProps|StyleProps|SlotProps|HTMLAttributes|[A-Z]\w*HTMLAttributes|DOMAttributes|PrimitivePropsWithRef|RefAttributes|ClassAttributes|SxProps|Theme|InternalStandardProps|OverridableStringUnion)$/,Vt=e=>qt.test(e),jn=e=>!e.startsWith("{")&&e.includes("=>"),Gt=e=>e==="react"||e==="react-dom"||e.startsWith("@types/")||e==="csstype";function Yt(e){let n=e.trim();if(n===""||n==="*"||n.startsWith("workspace:")||n.startsWith("catalog:")||n.startsWith("link:")||n.startsWith("file:")){let t=n.replace(/^(workspace|catalog|link|file):/,"");n=/\d/.test(t)?t:"latest"}return n.startsWith("npm:")&&(n=n.slice(n.lastIndexOf("@")+1)),n===""?"latest":n}function _n(e,n){for(let t of["dependencies","peerDependencies","devDependencies"]){let s=e[t];if(typeof s=="object"&&s!==null){let r=s[n];if(typeof r=="string")return r}}}function Wn(e,n){let t=e.exports,s=r=>{if(typeof r=="string")return r.endsWith(".d.ts")||r.endsWith(".d.mts")?r:void 0;if(typeof r!="object"||r===null)return;let o=r;if(typeof o.types=="string")return o.types;for(let a of["import","require","default","node"]){let d=s(o[a]);if(d)return d}};if(typeof t=="object"&&t!==null&&!Array.isArray(t)){let r=t,o=s(r[n])??(n==="."?s(r):void 0);if(o)return o.replace(/^\.\//,"");for(let[a,d]of Object.entries(r)){if(!a.includes("*"))continue;let[c,p]=a.split("*");if(n.startsWith(c)&&n.endsWith(p)){let l=n.slice(c.length,n.length-p.length),g=s(d);if(g)return g.replace("*",l).replace(/^\.\//,"")}}}if(n==="."){let r=e.types??e.typings;if(typeof r=="string")return r.replace(/^\.\//,"")}}function ce(e,n){return new URL(n,e).toString().replace(/\.js$/,".d.ts").replace(/\.mjs$/,".d.mts").replace(/\.cjs$/,".d.cts")}function zt(e){let n=/^https:\/\/cdn\.jsdelivr\.net\/npm\/((?:@[^/]+\/)?[^@/]+)@([^/]+)\//.exec(e);return n?{name:n[1],version:n[2]}:void 0}var Me="~/Documents/GitHub/ds-loop/skill/SKILL.md";function Fn(e){let n=e.trim(),t=/figma\.com\/(?:design|file|proto|board|slides)\/([0-9a-zA-Z]{10,128})/.exec(n);return t?.[1]?t[1]:/^[0-9a-zA-Z]{22,128}$/.test(n)?n:void 0}var pe=e=>`https://www.figma.com/design/${e}`,U=(e,n)=>`${pe(e)}?node-id=${n.replace(/:/g,"-")}`,Zt=(e,n)=>`${Be}/${e}@${n}?structure=flat`;function Kn(e){let{name:n,version:t}=e.package,s=`${B}/${n}@${t}/`,r=new Set(e.sources.map(c=>c.url)),o=e.sources.filter(c=>c.kind==="registry"),a=e.sources.find(c=>c.kind==="types"&&c.url.startsWith(s)),d=[...o];if(a!==void 0){let c=a.url.replace(/\/index\.d\.ts$/,"/index.parts.d.ts");d.push(c!==a.url&&r.has(c)?e.sources.find(p=>p.url===c)??a:a)}return d.push({url:Zt(n,t),label:`${n}@${t} file list`,kind:"package"}),d}var Oe="not set \u2014 find the UI library in the repo (under libs/ or packages/, with components.json) and say which",je=e=>e===void 0||e.trim()===""?"\u2014":e;function qn(e){return e.kind==="variant"?`${e.name} (variant: ${e.values.join(" / ")})`:`${e.name} (${e.kind==="instance"?"instance swap":e.kind})`}function Z(e){return e.packages.length>0?e.packages:Pe(e.base)}function Vn(e,n){let t=n?.package??Z(e).map(d=>({name:d.name,range:d.version,version:""}))[0];if(t===void 0)return["Version: take the base library and its exact version from the repo (package.json and the lockfile)."];let s="Resolve the exact version from the repo's lockfile and read every source at that version.",r=t.range===""?`Version: no version is declared for ${t.name} (base picked by hand). ${s}`:`Version: the project declares ${t.name} ${t.range}. ${s}`;if(n===void 0||t.version==="")return[r];let o=n.package,a=o.range===""?"the latest":o.range===o.version?"the declared version":`the newest matching ${o.range}`;return[r,`  The links below are for ${o.version} (${a}). If the lockfile has another version, open that version's file list and take paths from it \u2014 files move between versions, so don't just swap the version into a link.`]}function _e(e,n){return n.references.length===0?["\u2014"]:n.references.map(t=>{let s=e?U(e,t.nodeId):`node ${t.nodeId}`,r=t.takeOnly.trim()===""?"":` \u2014 take only ${t.takeOnly.trim()}`;return`- ${s} "${t.name}"${r}`})}var Jt=/^\d+\.\d+\.\d+(-[\w.]+)?$/;function Gn(e,n){let{name:t,range:s,version:r}=e.package,o=[...n.packages,...n.extras??[]].find(p=>p.name===t);if(o===void 0||o.version===""||o.version===s)return e;let a=o.version.replace(/^=/,""),d=Jt.test(a)&&a!==r,c=p=>d?p.split(`${t}@${r}`).join(`${t}@${a}`):p;return{...e,package:{name:t,range:o.version,version:d?a:r},sources:e.sources.map(p=>({...p,url:c(p.url)})),notes:e.notes.filter(p=>!p.includes("isn\u2019t in this file\u2019s profile"))}}function Yn(e){let{profile:n,type:t,source:s,fileKey:r,request:o}=e,a=e.spec===void 0?void 0:Gn(e.spec,n),d=[...Z(n),...n.extras??[]].map(h=>h.version===""?h.name:`${h.name} ${h.version}`).join(", "),c=C(n)||Oe,p=s.shape==="set"?`Component set, ${s.variantCount} variant${s.variantCount===1?"":"s"}`:"Single component",l=s.properties.length>0?s.properties.map(qn).join(", "):"none",g=`${s.name} \xB7 v2`,u=a===void 0?[]:Kn(a);return["[ds-loop v1 \xB7 plan]",`Rebuild the designer's ${t} as "${g}" in Figma and put a plan board next to it.`,`Read and follow \`${Me}\`.`,"",`File: ${r?pe(r):"\u2014"}`,`The designer's component: "${s.name}" (node ${s.nodeId}) on page "${s.pageName}"`,`  Link: ${r?U(r,s.nodeId):"\u2014"}`,`  ${p}; properties: ${l}`,`Base: ${n.baseLabel} (${je(d)}); components live in ${c}`,...Vn(n,a),"Base sources (starting points; list the version's real files before reading):",...u.length>0?u.map(h=>`- ${h.url}`):["- \u2014 (the plugin found no open sources; read the library in the repo)"],...(a?.notes??[]).map(h=>`Note: ${h}`),"","What I want:",o.text.trim()===""?"\u2014":o.text.trim(),"","References:",..._e(r,o),"","Do:",`1. Read the base (parts, props) at the lockfile version, and our repo's current ${t}${C(n)===""?" (find where components live; its look).":` in ${c} (its look).`}`,`2. Build "${g}" in free space inside the designer's section: structure from the base,`,`   look from the repo's component as this file's variables (the designer's look where "What I want" asks for it),`,"   the designer's extras kept and marked. The v2 is a new node beside the designer's component, never that component","   itself (its id differs from the source's); update an existing v2 in place only when it is such a separate node.",'3. Write shared plugin data (namespace "ds_loop"): "draft" and "mapping" on the v2, "board" on the plan board.',"4. Plan board next to it: what changed and why, open questions, what's in the code (where our component is used,","   hand-made ones and what they do that the design lacks).","5. Do not touch the designer's component or any other node.","Reply with links to the v2 and the board, a short list of changes, and the questions."].join(`
+`)+`
+`}var We=e=>{let n=e.trim();return n===""?n:n[0].toUpperCase()+n.slice(1)};function zn(e){let{profile:n,type:t,target:s,fileKey:r,request:o}=e,a=e.spec===void 0?void 0:Gn(e.spec,n),d=[...Z(n),...n.extras??[]].map(y=>y.version===""?y.name:`${y.name} ${y.version}`).join(", "),c=C(n)||Oe,p=We(t),l=a===void 0?[]:Kn(a),g=s.container,u=g?`page "${s.pageName}" (node ${s.pageId}), inside ${g.nodeType==="SECTION"?"section":"frame"} "${g.name}" (node ${g.nodeId})`:`page "${s.pageName}" (node ${s.pageId})`,m=g?.nodeId??s.pageId,h=g?`inside "${g.name}"`:`on page "${s.pageName}"`;return["[ds-loop v1 \xB7 plan]",`Build a new ${t} as "${p}" in Figma from the base, with our repo's look, and put a plan board next to it.`,`Read and follow \`${Me}\`.`,"",`File: ${r?pe(r):"\u2014"}`,`The designer's component: none \u2014 a new ${t} from the base`,`Place it: ${u}`,`  Link: ${r?U(r,m):"\u2014"}`,`Base: ${n.baseLabel} (${je(d)}); components live in ${c}`,...Vn(n,a),"Base sources (starting points; list the version's real files before reading):",...l.length>0?l.map(y=>`- ${y.url}`):["- \u2014 (the plugin found no open sources; read the library in the repo)"],...(a?.notes??[]).map(y=>`Note: ${y}`),"","What I want:",o.text.trim()===""?"\u2014":o.text.trim(),"","References:",..._e(r,o),"","Do:",`1. Read the base (parts, props) at the lockfile version, and our repo's current ${t}${C(n)===""?" if there is one (find where components live; its look).":` in ${c} if there is one (its look).`}`,`2. Build "${p}" in free space ${h}: structure from the base, look from the repo's component as this file's`,`   variables (the base's look where the repo has none; "What I want" first). A component set when the base has variants.`,'3. Write shared plugin data (namespace "ds_loop"): "type" and "draft" (sourceNodeId "" \u2014 no designer component) and',`   "mapping" on "${p}", "board" on the plan board.`,"4. Plan board next to it: what was built and why, open questions, what's in the code (where our component is used,","   hand-made ones and what they do that the design lacks).","5. Do not change any other node.",`Reply with links to "${p}" and the board, a short list of what's in it, and the questions.`].join(`
+`)+`
+`}function Xt(e){let n=e.shape==="set"?`Component set, ${e.variantCount} variant${e.variantCount===1?"":"s"}`:"Single component",t=e.properties.length>0?e.properties.map(qn).join(", "):"none";return`${n}; properties: ${t}`}function Qt(e){return`- ${e.figma} \u2192 ${e.code} \xB7 ${e.source}${e.note===""?"":` \u2014 ${e.note}`}`}function De(e,n,t){return n===void 0?[`${e}: \u2014`]:[`${e}: "${n.name}" (node ${n.nodeId})`,`  Link: ${t?U(t,n.nodeId):"\u2014"}`]}function Zn(e){let{profile:n,type:t,source:s,fileKey:r,v2:o,board:a,rows:d,request:c,layout:p}=e,l=Z(n).map(y=>y.version===""?`${y.name} (no range declared)`:`${y.name} ${y.version}`).join(", "),g=C(n)||Oe,u=C(n)===""?"in the repo's components folder (find it)":`in ${g}`,m=Z(n)[0],h=o.resolvedVersion!==void 0&&o.resolvedVersion.trim()!==""?`Version: the v2 was built from ${m?.name??"the base"} ${o.resolvedVersion.trim()} (the lockfile version). Write the code against the version in the lockfile.`:"Version: take the base's exact version from the repo's lockfile.";return["[ds-loop v1 \xB7 code]",`Write the designer's ${t} in code from "${o.name}", on ${n.baseLabel}, ${u}.`,`Read and follow \`${Me}\`.`,"",`File: ${r?pe(r):"\u2014"}`,...De("The designer's component",s,r),...De("v2",o,r),`  ${o.summary===void 0?"\u2014":Xt(o.summary)}`,...De("Plan board",a,r),`Base: ${n.baseLabel} (profile.base "${n.base}"); packages: ${je(l)}; components live in ${g}`,h,"","Mapping table on the v2 (Figma \u2192 code \xB7 source \u2014 note):",...d===void 0||d.length===0?["\u2014"]:d.map(Qt),"","What I want (latest):",c.text.trim()===""?"\u2014":c.text.trim(),"","References:",..._e(r,c),"","Layout rules from the v2's auto layout (layer paths as in the table):",...p.length===0?["\u2014"]:p,"","Do:","1. Folder and branch per the skill's step 2: the pipeline's one folder, a branch per component (never main).","2. Read the v2 and the plan board in Figma. Where the board's answered questions and the table disagree, ask.",`3. Write the ${t} ${u}: base parts as they are, "extension" rows composed on top of the base (no fork),`,'   "styling" rows as classes. Follow the layout rules \u2014 they decide wrapping, hugging, gaps and padding.',"4. Behaviour and keyboard per WAI-ARIA APG.",'5. A Storybook page with an "In context" section: 5 real places in the product where it is used.',"6. Figma and Storybook screenshots side by side.","7. Do not change the designer's component.","Reply with one short report: files changed, the Storybook page, the screenshots, open questions."].join(`
+`)+`
+`}var x=e=>`<svg viewBox="0 0 64 40" width="64" height="40" aria-hidden="true" focusable="false">${e}</svg>`,He={Tooltip:x(`
+    <rect class="g-part" x="12.5" y="4.5" width="39" height="15" rx="3"/>
+    <path class="g-part-stroke" d="M28.5 19.5 L32 23 L35.5 19.5"/>
+    <rect class="g-ink" x="18" y="11" width="22" height="2" rx="1"/>
+    <rect class="g-line" x="22.5" y="27.5" width="19" height="8" rx="2"/>`),Popover:x(`
+    <rect class="g-line" x="4.5" y="15.5" width="14" height="9" rx="2"/>
+    <path class="g-part-stroke" d="M22.5 20 L25 17.5 L25 22.5 Z"/>
+    <rect class="g-part" x="25" y="4.5" width="35" height="31" rx="3"/>
+    <rect class="g-ink" x="30" y="10" width="18" height="2" rx="1"/>
+    <rect class="g-ink-soft" x="30" y="16" width="24" height="2" rx="1"/>
+    <rect class="g-ink-soft" x="30" y="21" width="20" height="2" rx="1"/>
+    <rect class="g-line" x="42.5" y="27.5" width="12" height="4" rx="1.5"/>`),Select:x(`
+    <rect class="g-line" x="8.5" y="3.5" width="47" height="11" rx="2.5"/>
+    <rect class="g-ink" x="13" y="8" width="18" height="2" rx="1"/>
+    <path class="g-line" d="M47 7.5 L49.5 10 L52 7.5"/>
+    <rect class="g-part" x="8.5" y="17.5" width="47" height="19" rx="2.5"/>
+    <rect class="g-row" x="10.5" y="19.5" width="43" height="7" rx="1.5"/>
+    <rect class="g-ink" x="13" y="22" width="16" height="2" rx="1"/>
+    <rect class="g-ink-soft" x="13" y="30" width="22" height="2" rx="1"/>`),"Dropdown menu":x(`
+    <rect class="g-line" x="6.5" y="3.5" width="12" height="10" rx="2.5"/>
+    <circle class="g-ink" cx="9.5" cy="8.5" r="1"/><circle class="g-ink" cx="12.5" cy="8.5" r="1"/><circle class="g-ink" cx="15.5" cy="8.5" r="1"/>
+    <rect class="g-part" x="6.5" y="16.5" width="38" height="20" rx="2.5"/>
+    <rect class="g-ink-soft" x="11" y="20" width="18" height="2" rx="1"/>
+    <rect class="g-row" x="8.5" y="24.5" width="34" height="6" rx="1.5"/>
+    <rect class="g-ink" x="11" y="26.5" width="22" height="2" rx="1"/>
+    <rect class="g-ink-soft" x="11" y="32" width="14" height="2" rx="1"/>`),Dialog:x(`
+    <rect class="g-scrim" x="2.5" y="1.5" width="59" height="37" rx="3"/>
+    <rect class="g-part" x="14.5" y="7.5" width="35" height="25" rx="3"/>
+    <rect class="g-ink" x="19" y="12" width="16" height="2" rx="1"/>
+    <rect class="g-ink-soft" x="19" y="17" width="24" height="2" rx="1"/>
+    <rect class="g-line" x="35.5" y="24.5" width="10" height="4" rx="1.5"/>`),Button:x(`
+    <rect class="g-part" x="12.5" y="12.5" width="39" height="15" rx="4"/>
+    <rect class="g-ink" x="23" y="19" width="18" height="2" rx="1"/>`),Input:x(`
+    <rect class="g-ink-soft" x="8" y="7" width="16" height="2" rx="1"/>
+    <rect class="g-part" x="8.5" y="12.5" width="47" height="14" rx="2.5"/>
+    <rect class="g-ink" x="13" y="16" width="1.5" height="7" rx=".75"/>
+    <rect class="g-ink-soft" x="8" y="30" width="26" height="2" rx="1"/>`),Checkbox:x(`
+    <rect class="g-part" x="10.5" y="12.5" width="15" height="15" rx="3"/>
+    <path class="g-part-stroke g-thick" d="M14 20 L17 23 L22.5 16.5"/>
+    <rect class="g-ink" x="31" y="19" width="22" height="2" rx="1"/>`),"Radio group":x(`
+    <circle class="g-part" cx="16" cy="12.5" r="5.5"/>
+    <circle class="g-dot" cx="16" cy="12.5" r="2.25"/>
+    <rect class="g-ink" x="26" y="11.5" width="22" height="2" rx="1"/>
+    <circle class="g-line" cx="16" cy="27.5" r="5.5"/>
+    <rect class="g-ink-soft" x="26" y="26.5" width="16" height="2" rx="1"/>`),Switch:x(`
+    <rect class="g-part" x="17.5" y="12.5" width="29" height="15" rx="7.5"/>
+    <circle class="g-knob" cx="39" cy="20" r="5"/>`),Tabs:x(`
+    <rect class="g-ink" x="8" y="7" width="12" height="2" rx="1"/>
+    <rect class="g-ink-soft" x="26" y="7" width="12" height="2" rx="1"/>
+    <rect class="g-ink-soft" x="44" y="7" width="12" height="2" rx="1"/>
+    <path class="g-line" d="M4 13.5 H60"/>
+    <path class="g-part-stroke g-thick" d="M6 13.5 H22"/>
+    <rect class="g-part" x="4.5" y="17.5" width="55" height="18" rx="2.5"/>`),Accordion:x(`
+    <rect class="g-part" x="6.5" y="3.5" width="51" height="19" rx="2.5"/>
+    <rect class="g-ink" x="11" y="7.5" width="20" height="2" rx="1"/>
+    <path class="g-part-stroke" d="M48 10 L50.5 7.5 L53 10"/>
+    <rect class="g-ink-soft" x="11" y="15" width="30" height="2" rx="1"/>
+    <path class="g-line" d="M6.5 28.5 H57.5"/>
+    <rect class="g-ink-soft" x="11" y="31" width="16" height="2" rx="1"/>
+    <path class="g-line" d="M48 31 L50.5 33.5 L53 31"/>`),Toast:x(`
+    <rect class="g-line" x="2.5" y="1.5" width="59" height="37" rx="3"/>
+    <rect class="g-part" x="20.5" y="21.5" width="37" height="13" rx="2.5"/>
+    <rect class="g-row" x="23.5" y="24.5" width="7" height="7" rx="1.5"/>
+    <rect class="g-ink" x="33" y="25" width="16" height="2" rx="1"/>
+    <rect class="g-ink-soft" x="33" y="29" width="12" height="2" rx="1"/>
+    <path class="g-part-stroke" d="M52.5 24.5 L55 27 M55 24.5 L52.5 27"/>`),Alert:x(`
+    <rect class="g-part" x="4.5" y="9.5" width="55" height="21" rx="2.5"/>
+    <circle class="g-part-stroke" cx="12.5" cy="16.5" r="3.5"/>
+    <rect class="g-ink" x="20" y="14" width="22" height="2" rx="1"/>
+    <rect class="g-ink-soft" x="20" y="20" width="32" height="2" rx="1"/>
+    <rect class="g-ink-soft" x="20" y="25" width="20" height="2" rx="1"/>`),Badge:x(`
+    <rect class="g-part" x="17.5" y="13.5" width="29" height="13" rx="6.5"/>
+    <circle class="g-dot" cx="24.5" cy="20" r="2"/>
+    <rect class="g-ink" x="29" y="19" width="12" height="2" rx="1"/>`),Avatar:x(`
+    <circle class="g-part" cx="32" cy="20" r="13.5"/>
+    <circle class="g-ink-soft" cx="32" cy="16" r="4.5"/>
+    <path class="g-ink-soft" d="M23.5 29.5 C25 24.5 39 24.5 40.5 29.5 Z"/>`),Card:x(`
+    <rect class="g-part" x="10.5" y="3.5" width="43" height="33" rx="3"/>
+    <rect class="g-row" x="12.5" y="5.5" width="39" height="12" rx="1.5"/>
+    <rect class="g-ink" x="15" y="21" width="20" height="2" rx="1"/>
+    <rect class="g-ink-soft" x="15" y="26" width="30" height="2" rx="1"/>
+    <rect class="g-line" x="39.5" y="30.5" width="10" height="3" rx="1.5"/>`),Drawer:x(`
+    <rect class="g-scrim" x="2.5" y="1.5" width="59" height="37" rx="3"/>
+    <rect class="g-part" x="36.5" y="1.5" width="25" height="37" rx="3"/>
+    <rect class="g-ink" x="41" y="7" width="14" height="2" rx="1"/>
+    <rect class="g-ink-soft" x="41" y="12" width="16" height="2" rx="1"/>
+    <rect class="g-line" x="45.5" y="31.5" width="11" height="4" rx="1.5"/>`),Slider:x(`
+    <rect class="g-line" x="8.5" y="18.5" width="47" height="3" rx="1.5"/>
+    <rect class="g-part" x="8.5" y="18.5" width="24" height="3" rx="1.5"/>
+    <circle class="g-knob" cx="33" cy="20" r="5"/>`),Progress:x(`
+    <rect class="g-ink-soft" x="8" y="11" width="18" height="2" rx="1"/>
+    <rect class="g-line" x="8.5" y="18.5" width="47" height="6" rx="3"/>
+    <rect class="g-part" x="8.5" y="18.5" width="30" height="6" rx="3"/>`)};function es(e){let n=re(e);return n===""?"e.g. packages/ui":`${n} (from the link)`}var Ze=e=>({choice:e?.base,otherText:e?.base==="other"?e.baseLabel:"",componentsPath:e?.componentsPath??"",githubUrl:"",detection:void 0,error:"",readFailed:!1,loading:!1}),i={ready:!1,profile:void 0,selection:{kind:"none"},view:"home",setup:Ze(),newType:void 0,editingType:!1,base:{status:"idle"},file:{fileKey:void 0,how:"missing"},draft:void 0,copied:void 0,fileLinkError:"",requests:new Map,picking:void 0,fields:{},notice:void 0,showAllTypes:!1},et=window.parent!==window;function P(e){et?parent.postMessage({pluginMessage:e},"*"):Zs(e)}function ge(e){switch(e.type){case"init":i.ready=!0,i.profile=e.profile,i.selection=e.selection,Jn(e.selection),i.view=e.profile===void 0?"setup":"home",i.setup=Ze(e.profile),i.file=e.file;break;case"selection":ns(i.selection,e.selection)||(X(),i.editingType=!1,i.copied=void 0,delete i.fields.typeText,i.notice=void 0),i.selection=e.selection,Jn(e.selection),(e.selection.kind==="board"||e.selection.kind==="component"&&(e.selection.stored!==void 0||e.selection.draftOf!==void 0))&&(i.newType=void 0);break;case"pick-selection":i.picking&&(i.picking.nodes=e.nodes);break;case"draft":e.lookup.kind==="found"&&_(e.sourceNodeId)?.kind!=="found"&&i.copied?.kind==="plan"&&i.copied.forNode===e.sourceNodeId&&(i.copied=void 0),i.draft={sourceNodeId:e.sourceNodeId,lookup:e.lookup,layout:e.layout,v2Summary:e.v2Summary};break;case"file":i.file=e.file,i.fileLinkError="";break;case"profile-saved":i.profile=e.profile,i.view="home",i.notice=`Saved \xB7 ${gs(e.profile)}`,P({type:"notify",message:i.notice});break;case"profile":e.profile!==void 0&&(i.profile=e.profile);break;case"profile-error":i.view="setup",i.setup.loading=!1,i.setup.error=e.message;break;case"cache-value":he.get(e.id)?.(e.value),he.delete(e.id);return}w()}window.onmessage=e=>{let n=e.data?.pluginMessage;n!==void 0&&ge(n)};window.addEventListener("focus",()=>{i.ready&&P({type:"refresh"})});function ns(e,n){return e.kind==="component"||e.kind==="board"||e.kind==="place"?n.kind===e.kind&&n.nodeId===e.nodeId:n.kind==="none"||n.kind==="not-component"}function Jn(e){e.kind!=="component"||e.draftOf||i.requests.has(e.nodeId)||i.requests.set(e.nodeId,{text:e.request?.text??"",references:[...e.request?.references??[]]})}var ts=400,D,j;function Ge(e,n=ts){j!==void 0&&j!==e&&X(),j=e,D!==void 0&&clearTimeout(D),D=setTimeout(X,n)}function X(){D!==void 0&&clearTimeout(D),D=void 0;let e=j;j=void 0;let n=e===void 0?void 0:i.requests.get(e);e===void 0||n===void 0||P({type:"save-request",nodeId:e,record:ee(n.text,n.references)})}function K(e){let n=i.requests.get(e);return n===void 0&&(n={text:"",references:[]},i.requests.set(e,n)),n}var f=e=>e.replace(/[&<>"']/g,n=>`&#${n.charCodeAt(0)};`),$=document.getElementById("app"),Je=e=>I.includes(e),nt='<svg class="kind-icon" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 .8 8.2 3 6 5.2 3.8 3zM3 3.8 5.2 6 3 8.2.8 6zM9 3.8 11.2 6 9 8.2 6.8 6zM6 6.8 8.2 9 6 11.2 3.8 9z" fill="none" stroke="currentColor"/></svg>',tt='<svg class="kind-icon" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1 11 6 6 11 1 6z" fill="none" stroke="currentColor"/></svg>',ss='<svg class="file-glyph" width="20" height="24" viewBox="0 0 20 24" aria-hidden="true"><path d="M3.5.5h9l6 6v15a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-19a2 2 0 0 1 2-2z" fill="none" stroke="currentColor"/><path d="M12.5.5v6h6" fill="none" stroke="currentColor"/><text x="10" y="18" text-anchor="middle" font-size="5.5" font-weight="600" fill="currentColor">{ }</text></svg>',st='<svg class="cursor" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 2.5 12.5 8 8.2 8.9 6 12.8z" fill="none" stroke="currentColor" stroke-linejoin="round"/></svg>',he=new Map,rs=0,os={get:e=>new Promise(n=>{let t=++rs;he.set(t,n),P({type:"cache-get",id:t,key:e}),setTimeout(()=>{he.delete(t)&&n(void 0)},2e3)}),set:async(e,n)=>P({type:"cache-set",key:e,value:n})},as=async e=>{try{let n=await fetch(e);return n.ok?{ok:!0,text:await n.text()}:{ok:!1,status:n.status}}catch{return{ok:!1,status:0}}};function is(){let e=i.selection;return e.kind==="component"?i.editingType?void 0:e.stored?.type:i.newType}var ds=(e,n)=>`${e.base}|${[...e.packages,...e.extras??[]].map(t=>`${t.name}@${t.version}`).join(",")}|${n.toLowerCase()}`;function rt(e=!1){let n=is(),t=i.profile;if(n===void 0||t===void 0){i.base={status:"idle"};return}let s=ds(t,n);!e&&i.base.status!=="idle"&&i.base.key===s||(i.base={status:"loading",key:s,type:n},Un(t,n,{fetchText:as,cache:os}).then(r=>{i.base.status!=="loading"||i.base.key!==s||(i.base=r.ok?{status:"ready",key:s,spec:r.value}:{status:"error",key:s,type:n,error:r.error})}).catch(()=>{i.base.status!=="loading"||i.base.key!==s||(i.base={status:"error",key:s,type:n,error:{kind:"network",message:"Something went wrong while reading the sources. Try again."}})}).then(w))}var Ue="",me=!1,ye=!1,Fe;window.addEventListener("pointerdown",()=>{me=!0,Fe!==void 0&&clearTimeout(Fe),Fe=setTimeout(ve,1500)},!0);function ve(){me&&(me=!1,setTimeout(()=>{ye&&(ye=!1,w())},0))}window.addEventListener("pointerup",ve,!0);window.addEventListener("pointercancel",ve,!0);window.addEventListener("blur",ve);function w(){if(me&&i.ready){ye=!0;return}if(ye=!1,!i.ready){$.innerHTML='<div class="screen"><p class="muted">Loading\u2026</p></div>',Ue="";return}let e=$.querySelector(".screen")?.scrollTop??0,n=new Set([...$.querySelectorAll("details[data-key][open]")].map(d=>d.dataset.key));i.view==="home"&&rt();let t=document.activeElement,s=t instanceof HTMLElement&&t.dataset.field?`[data-field="${t.dataset.field}"]${t.dataset.index?`[data-index="${t.dataset.index}"]`:""}`:void 0,r=t instanceof HTMLInputElement||t instanceof HTMLTextAreaElement?[t.selectionStart,t.selectionEnd]:void 0,o=i.view==="setup"?ls():hs();if(o===Ue&&$.innerHTML!=="")return;if(Ue=o,$.innerHTML=o,s){let d=$.querySelector(s);d&&(d.focus({preventScroll:!0}),r&&r[0]!==null&&r[1]!==null&&d.setSelectionRange(r[0],r[1]))}for(let d of $.querySelectorAll("details[data-key]"))n.has(d.dataset.key)&&(d.open=!0);let a=$.querySelector(".screen");a&&(a.scrollTop=e)}var cs=[{id:"shadcn-radix",sub:"Radix primitives"},{id:"shadcn-baseui",sub:"Base UI primitives"},{id:"react-aria",sub:"Adobe"},{id:"mui",sub:"Material UI"},{id:"other",sub:""}];function ls(){let e=i.setup,n=[...cs];e.detection&&!n.some(a=>a.id===e.detection?.base)&&n.unshift({id:e.detection.base,sub:"without shadcn"});let t=n.map(a=>{let d=e.choice===a.id,c=e.detection?.base===a.id,p=M[a.id],l=a.id==="other"&&d?`<input class="input other-input" data-field="otherText" placeholder="Name of the library, e.g. Chakra UI" value="${f(e.otherText)}" />`:"";return`<label class="choice${d?" is-on":""}">
+        <input type="radio" name="base" value="${a.id}" ${d?"checked":""} data-action="choose" />
+        <span><span class="label">${f(p)}</span>${a.sub?` <span class="sub">${f(a.sub)}</span>`:""}</span>
+        ${c?'<span class="tag">Detected</span>':"<span></span>"}
+        ${l}
+      </label>`}).join(""),s="";if(e.loading)s='<div class="result"><span class="muted">Reading\u2026</span></div>';else if(e.error)s=`<div class="result is-error" role="alert">${f(e.error)}</div>`;else if(e.detection){let a=e.detection,d=a.packageName&&a.how==="package.json"?`${a.source} (${a.packageName})`:a.source,c=e.choice!==a.base;s=`<div class="result is-found" role="status">
+      <span><span class="muted">Found in</span> <span class="label">${f(d)}</span></span>
+      <span class="found">${f(An(a))}</span>
+      ${a.note?`<span class="muted">${f(a.note)}</span>`:""}
+      ${c?'<span class="muted">You picked another base by hand \u2014 Save keeps your pick, not the file.</span>':""}
+    </div>`}let r=i.profile!==void 0,o=s===""&&i.profile!==void 0?ps(i.profile,e.choice):"";return`${us(r)}<div class="screen">
+    <div class="group">
+      <h1>What is the product built on?</h1>
+      <p class="muted">Asked once for this file. Libraries name their parts differently \u2014 a Radix tooltip has <code>Content</code>, Base UI has <code>Positioner</code> and <code>Popup</code> \u2014 so the v2 has to follow your code.</p>
+    </div>
+
+    <div class="choices" role="radiogroup" aria-label="Base library">${t}</div>
+
+    ${o}
+
+    <div class="group">
+      <div class="or">or read it from package.json</div>
+      <div class="drop" data-drop>
+        ${ss}
+        <div class="text">
+          <div class="label">Drop package.json here</div>
+          <div class="caption">The plugin picks the base from its dependencies.</div>
+        </div>
+        <button class="btn btn-secondary" data-action="pick-file">Choose\u2026</button>
+      </div>
+      <div class="row">
+        <input class="input" data-field="githubUrl" placeholder="Or paste a public GitHub link to it" value="${f(e.githubUrl)}" />
+        <button class="btn btn-secondary" data-action="read-github" ${e.githubUrl.trim()?"":"disabled"}>Read</button>
+      </div>
+      <details class="hint-box" data-key="paste-pkg">
+        <summary>Or paste its contents</summary>
+        <textarea class="input paste-pkg" data-field="pkgText" rows="4" spellcheck="false" placeholder="Open package.json, select all, copy, paste here">${f(i.fields.pkgText??"")}</textarea>
+        <div class="row"><span style="flex:1"></span><button class="btn btn-secondary" data-action="read-pasted" ${(i.fields.pkgText??"").trim()?"":"disabled"}>Read</button></div>
+      </details>
+      <details class="hint-box">
+        <summary>Where is package.json?</summary>
+        <ul>
+          <li>At the root of the code repository.</li>
+          <li>In a monorepo, take the one of the component library \u2014 e.g. <code>packages/ui/package.json</code>.</li>
+          <li>Private repository: a link will not open; upload the file instead.</li>
+        </ul>
+      </details>
+      ${s}
+    </div>
+
+    <div class="group">
+      <label class="label" for="components-path">Where do components live? <span class="muted">Optional</span></label>
+      <input id="components-path" class="input" data-field="componentsPath" placeholder="${f(es(e.detection?.source??i.profile?.decidedBy.source??""))}" value="${f(e.componentsPath)}" />
+      <p class="hint">Empty: the folder of the GitHub package.json link, else the agent finds it in the repo.</p>
+    </div>
+  </div>
+  <div class="foot">
+    <span class="hint">${f(Fs())}</span>
+    ${r?'<button class="btn btn-secondary" data-action="cancel-setup">Cancel</button>':""}
+    <button class="btn btn-primary" data-action="save-profile" ${sn()?"":"disabled"}>Save</button>
+  </div>`}function ps(e,n){let t=[...e.packages,...e.extras??[]].map(d=>d.version===""?d.name:`${d.name} ${d.version}`),s=t.slice(0,4).join(", ")+(t.length>4?` +${t.length-4}`:""),r=e.updatedAt?` <span class="muted">\xB7 saved ${f(e.updatedAt.slice(0,10))}</span>`:"",o=n!==void 0&&n!==e.base?'<span class="muted">You picked another base \u2014 Save switches to it and drops what the file said.</span>':"";return e.decidedBy.how==="picked"?`<div class="result is-saved" role="status">
+      <span><span class="label">Picked by hand</span> \u2014 no package.json read yet${r}</span>
+      <span class="muted">Versions come from the repo\u2019s lockfile. Drop package.json below to pin them${e.base.startsWith("shadcn")?" \u2014 and to see which extra libraries shadcn wraps (sonner for Toast)":""}.</span>
+      ${o}
+    </div>`:`<div class="result is-found" role="status">
+    <span><span class="muted">Read from</span> ${e.decidedBy.how==="github"?`<a href="${f(e.decidedBy.source)}" target="_blank" rel="noreferrer">${f(e.decidedBy.source.replace(/^https:\/\/(www\.)?github\.com\//,""))}</a>`:`<span class="label">${f(e.decidedBy.source||"package.json")}</span>`}${r}</span>
+    <span class="found">${f(s===""?e.baseLabel:`${e.baseLabel} \xB7 ${s}`)}</span>
+    ${e.decidedBy.note?`<span class="muted">${f(e.decidedBy.note)}</span>`:""}
+    ${e.extras===void 0?'<span class="muted">Read before extra libraries were noted \u2014 drop it again to add them (e.g. sonner for Toast).</span>':""}
+    <span class="muted">Drop another package.json or paste a link to replace it.</span>
+    ${o}
+  </div>`}function us(e){let n=i.selection;if(n.kind==="board")return`<div class="base-strip setup-selection"><span><strong>${f(n.name)}</strong> selected${e?"":" \xB7 one question before we start"}</span></div>`;if(n.kind!=="component")return"";let t=n.stored?.type??$e(n.name),s=n.draftOf?`${n.draftOf.name} \xB7 v2`:t??n.name;return`<div class="base-strip setup-selection">
+    ${n.shape==="set"?nt:tt}<span><strong>${f(s)}</strong> selected${e?"":" \xB7 one question before we start"}</span>
+  </div>`}function fs(){let e=i.profile;if(!e)return"";let n=i.notice?`<div class="saved-notice" role="status"><span class="check" aria-hidden="true">\u2713</span><span>${f(i.notice)}</span>
+        <button class="icon-btn" data-action="dismiss-notice" aria-label="Dismiss" title="Dismiss">${at}</button></div>`:"";return`<div class="base-strip">
+    <span>Built on <strong>${f(e.baseLabel)}</strong>${C(e)?` \xB7 <code>${f(C(e))}</code>`:""}</span>
+    <span class="spacer"></span>
+    <button class="link" data-action="change-base">Change</button>
+  </div>${n}`}function gs(e){if(e.decidedBy.how==="picked")return`${e.baseLabel}, picked by hand \u2014 no package.json`;let n=[...e.packages,...e.extras??[]].map(r=>r.version===""?r.name:`${r.name} ${r.version}`),t=n.slice(0,3).join(", ")+(n.length>3?` +${n.length-3}`:"");return`read from ${e.decidedBy.how==="github"?"a GitHub link":e.decidedBy.source||"package.json"}${t?` \xB7 ${t}`:""}`}function hs(){if(i.picking)return Ss(i.picking);let e=i.selection,n=e.kind==="component"?ms(e):e.kind==="board"?Ps(e):Ds(e);return`${fs()}${n}`}function ms(e){if(e.draftOf)return Ts(e,e.draftOf);let n=e.stored===void 0?i.newType:void 0,t=n??$e(e.name),s=e.stored?.type??t,r=s&&Je(s)?He[s]:"",o=e.shape==="set"?`${nt}Component set \xB7 ${e.variantCount} variant${e.variantCount===1?"":"s"}`:`${tt}Component`,a;if(e.stored&&!i.editingType)a=`<div class="question">
+      <div class="confirmed"><span class="check" aria-hidden="true">\u2713</span><span>Type: <span class="label">${f(e.stored.type)}</span></span>
+      <span class="spacer" style="flex:1"></span><button class="link" data-action="edit-type">Change</button></div>
+    </div>`;else{let d=n?`<p class="ask">Make it a <b>${f(n)}</b>? <span class="caption">You picked it under New component.</span></p>`:t?`<p class="ask">Looks like a <b>${f(t)}</b> \u2014 right?</p>`:'<p class="ask">What type of component is it?</p>',c=t?`<button class="btn btn-primary" data-action="confirm-guess" data-type="${f(t)}" data-how="${n?"picked":"guessed"}">Yes, ${f(t)}</button>`:"";a=`<div class="question">
+      ${d}
+      <div class="row">
+        ${c}
+        <input class="input" data-field="typeText" list="known-types" placeholder="${t?"No \u2014 type it":"e.g. Toast"}" value="${f(i.fields.typeText??"")}" />
+        <button class="btn btn-secondary" data-action="set-typed">Set</button>
+      </div>
+      <datalist id="known-types">${I.map(p=>`<option value="${f(p)}"></option>`).join("")}</datalist>
+    </div>`}return`<div class="screen">
+    <div class="subject">
+      <div class="thumb">${r||'<span class="caption">?</span>'}</div>
+      <div>
+        <div class="name">${f(e.name)}</div>
+        <div class="caption">${o}</div>
+      </div>
+    </div>
+    ${a}
+    ${$s(e)}
+    ${xs(e)}
+    ${gt()}
+  </div>
+  ${js(e.stored!==void 0,void 0,e)}`}var ot='<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor"/><path d="M5.2 8.2 7.1 10l3.7-4" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/></svg>',Ke='<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-dasharray="2.5 2.2"/></svg>',ys='<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 2v8M2 6h8" fill="none" stroke="currentColor" stroke-linecap="round"/></svg>',at='<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="m3 3 6 6M9 3 3 9" fill="none" stroke="currentColor" stroke-linecap="round"/></svg>',Xe='<svg class="ref-icon" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 1v10M8.5 1v10M1 3.5h10M1 8.5h10" fill="none" stroke="currentColor"/></svg>',bs='<svg class="ref-icon" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="1.5" y="2" width="9" height="8" rx="1" fill="none" stroke="currentColor"/><path d="m2 9 3-3 2 2 1.5-1.5L10 8" fill="none" stroke="currentColor" stroke-linejoin="round"/></svg>';function _(e){return i.draft?.sourceNodeId===e?i.draft.lookup:void 0}var vs={base:"",extension:'<span class="tag" title="A new part of ours, composed on top of the base">ours</span>',styling:'<span class="tag is-look" title="A look that differs from the repo\u2019s component \u2014 classes change, no new part">look</span>'};function ws(e){return e.rows===void 0?'<p class="caption">The table isn\u2019t on the v2 yet \u2014 the agent writes it last.</p>':e.rows.length===0?'<p class="caption">The table is empty.</p>':`<ul class="map-rows">${e.rows.map(n=>`<li class="map-row${n.source==="base"?"":` is-${n.source}`}">
+        <span class="map-figma">${f(n.figma)}</span>
+        <span class="map-arrow" aria-hidden="true">\u2192</span>
+        <code class="map-code">${f(n.code)}</code>${vs[n.source]}
+        ${n.note?`<span class="map-note">${f(n.note)}</span>`:""}
+      </li>`).join("")}</ul>`}function it(e){return e.rows===void 0?"no table yet":`${e.rows.length} row${e.rows.length===1?"":"s"}`}var ks={designer:"your look",repo:"look from the code",base:"the base\u2019s look"};function dt(e){let n=e.draft,t=n.look!==void 0?ks[n.look]:void 0,s=n.resolvedVersion?`read ${n.resolvedVersion}`:void 0;return[it(e),t,s].filter(r=>r!==void 0).join(" \xB7 ")}function ct(e){return e.board?`<button class="btn btn-secondary" data-action="show-node" data-node="${f(e.board.nodeId)}">Show plan</button>`:'<button class="btn btn-secondary" disabled title="No plan board for this v2 on this page">Show plan</button>'}function lt(e,n=!1){return`<details class="map-details" data-key="table:${f(e.nodeId)}"${n?" open":""}>
+    <summary>${Qe}<span>Figma \u2192 code</span><span class="caption">${f(it(e))}</span></summary>
+    ${ws(e)}
+  </details>`}function $s(e){if(e.stored===void 0||i.editingType)return"";let n=_(e.nodeId);if(n?.kind==="found"){let t=n.others>0?`<p class="caption">${n.others} older v2${n.others===1?"":"s"} of this component on the page \u2014 showing the newest.</p>`:"";return`<section class="draft-card is-ready" aria-live="polite">
+      <div class="draft-head">
+        <span class="draft-icon">${ot}</span>
+        <div class="draft-title"><div class="label">${f(n.name)} is ready</div><div class="caption">${f(dt(n))}</div></div>
+      </div>
+      <div class="row">
+        <button class="btn btn-secondary" data-action="show-node" data-node="${f(n.nodeId)}">Show v2</button>
+        ${ct(n)}
+      </div>
+      ${lt(n)}
+      ${ue(e)}
+      ${t}
+    </section>`}return n?.kind==="newer"?`<section class="draft-card" role="status">
+      <div class="draft-head"><span class="draft-icon">${Ke}</span>
+      <div class="draft-title"><div class="label">A newer v2 format</div><div class="caption">\u201C${f(n.name)}\u201D was written by a newer skill \u2014 update the plugin to read it.</div></div></div>
+    </section>`:n?.kind==="same"?`<section class="draft-card" role="status">
+      <div class="draft-head"><span class="draft-icon">${Ke}</span>
+      <div class="draft-title"><div class="label">The v2 is your component itself</div><div class="caption">The agent wrote the v2 onto \u201C${f(n.name)}\u201D. Copy the plan prompt again: it builds the v2 as a separate copy beside it.</div></div></div>
+    </section>
+    ${ue(e)}`:i.copied?.kind!=="plan"||i.copied.forNode!==e.nodeId?ue(e):`<section class="draft-card" aria-live="polite">
+    <div class="draft-head">
+      <span class="draft-icon is-wait">${Ke}</span>
+      <div class="draft-title"><div class="label">Waiting for ${f(e.name)} \xB7 v2</div><div class="caption">Paste the prompt to your agent. The v2 and its plan show up here when they\u2019re on the page.</div></div>
+    </div>
+  </section>
+  ${ue(e)}`}function pt(e){let n=_(e.nodeId);if(n?.kind==="newer")return"Update the plugin to read this v2.";if(n?.kind==="same")return"The v2 is your component itself: run the plan prompt again.";if(n?.kind!=="found")return"Run the plan prompt first.";if(n.rows===void 0)return"Wait for the table on the v2 \u2014 the agent writes it last.";if(i.file.fileKey===void 0)return"Paste the link to this file first.";if(i.profile===void 0)return"Choose the base first."}function ue(e){let n=pt(e),t=i.profile&&C(i.profile)||"the repo",s=n??`The agent writes it in ${t}, with a Storybook page.`;return`<div class="code-step${n===void 0?"":" is-off"}">${`<button class="btn btn-secondary" data-action="copy-code-prompt" ${n===void 0?"":"disabled"}>Copy code prompt</button>`}<span class="caption">${f(s)}</span></div>`}function xs(e){if(e.stored===void 0||i.editingType)return"";let n=K(e.nodeId),t=n.references.map((s,r)=>`<li class="ref">
+        <div class="ref-head">${Xe}<span class="ref-name" title="${f(s.name)}">${f(s.name)}</span>
+          <button class="icon-btn" data-action="remove-ref" data-index="${r}" aria-label="Remove ${f(s.name)}" title="Remove">${at}</button>
+        </div>
+        <input class="input input-quiet" data-field="refOnly" data-index="${r}" placeholder="Take only\u2026 e.g. the shortcut chip" value="${f(s.takeOnly)}" aria-label="Take only from ${f(s.name)}" />
+      </li>`).join("");return`<section class="want">
+    <label class="want-label" for="want-text">What I want</label>
+    <textarea id="want-text" class="want-text" data-field="wantText" rows="5" spellcheck="true"
+      placeholder="e.g. Keep my spacing. Add a close button in the header. Should the Compact density stay a popover?">${f(n.text)}</textarea>
+    <p class="caption">In your own words, any language. The agent rebuilds ${f(e.name)} from the base and follows this.</p>
+    <div class="refs">
+      <div class="sub-head"><span class="label">References</span><span class="caption">${n.references.length>0?n.references.length:"Optional"}</span></div>
+      ${t?`<ul class="ref-list">${t}</ul>`:'<p class="caption">Frames to learn from: your other variants, a pasted screenshot of another product.</p>'}
+      <div><button class="btn btn-ghost" data-action="pick-refs">${ys}Add references</button></div>
+    </div>
+    ${ut(e)}
+  </section>`}function Ss(e){let n=new Set(K(e.subjectNodeId).references.map(r=>r.nodeId)),t=e.nodes.filter(r=>!n.has(r.nodeId)),s=e.nodes.length===0?`<div class="prompt-empty">${st}<div><div class="label">Nothing selected yet</div><div class="caption">Shift-click to select several. Any page of this file.</div></div></div>`:`<ul class="ref-list">${e.nodes.map(r=>`<li class="ref is-picked"><div class="ref-head">${r.nodeType==="RECTANGLE"?bs:Xe}<span class="ref-name">${f(r.name)}</span>${n.has(r.nodeId)?'<span class="caption">added</span>':""}</div></li>`).join("")}</ul>`;return`<div class="screen">
+    <div class="group">
+      <h1>Add references</h1>
+      <p class="muted">Select frames, components or pasted images on the canvas for <strong>${f(e.subjectName)}</strong>. You can say what to take from each one next.</p>
+    </div>
+    ${s}
+  </div>
+  <div class="foot">
+    <span class="hint"></span>
+    <button class="btn btn-secondary" data-action="pick-cancel">Cancel</button>
+    <button class="btn btn-primary" data-action="pick-add" ${t.length>0?"":"disabled"}>${t.length>1?`Add ${t.length}`:"Add"}</button>
+  </div>`}function ut(e){let n=[];i.file.fileKey===void 0&&n.push(`<div class="group">
+      <label class="label" for="file-link">Link to this file</label>
+      <div class="row">
+        <input id="file-link" class="input" data-field="fileLink" placeholder="Share \u2192 Copy link, paste here" value="${f(i.fields.fileLink??"")}" />
+        <button class="btn btn-secondary" data-action="save-file-link">Save</button>
+      </div>
+      ${i.fileLinkError?`<p class="caption is-error" role="alert">${f(i.fileLinkError)}</p>`:'<p class="caption">The agent opens the file by it. Asked once per file.</p>'}
+    </div>`);let t=i.copied;return t&&t.forNode===e.nodeId&&n.push(`<div class="group">
+      <p class="copy-status${t.ok?" is-ok":""}" role="status">${t.ok?"\u2713 Copied \u2014 paste it to your agent":"Couldn\u2019t copy automatically \u2014 click the text, then \u2318C."}</p>
+      <textarea class="prompt-text" readonly rows="8" data-prompt spellcheck="false">${f(t.text)}</textarea>
+    </div>`),i.file.how==="pasted"&&i.file.fileKey&&n.push(`<p class="caption">File: <a href="${f(U(i.file.fileKey,e.nodeId))}" target="_blank" rel="noreferrer">${f(i.file.fileKey)}</a> <button class="link" data-action="forget-file-link">Change</button></p>`),n.join("")}function Ts(e,n){let t=_(n.nodeId),s=t?.kind==="found"&&t.nodeId===e.nodeId?t:void 0;return`<div class="screen">
+    <div class="subject">
+      <div class="thumb"><span class="draft-icon">${ot}</span></div>
+      <div>
+        <div class="name">${f(e.name)}</div>
+        <div class="caption">v2 of \u201C${f(n.name)}\u201D \xB7 built by the agent${s?` \xB7 ${f(dt(s))}`:""}</div>
+      </div>
+    </div>
+    <div class="row">
+      <button class="btn btn-secondary" data-action="show-node" data-node="${f(n.nodeId)}">Back to ${f(n.name)}</button>
+      ${s?ct(s):""}
+    </div>
+    <section class="draft-card is-ready">
+      ${s?lt(s,!0):'<p class="caption">Reading the table\u2026</p>'}
+    </section>
+  </div>
+  <div class="foot"><span class="hint">To change it, select ${f(n.name)}, say what you want and copy the plan prompt again.</span></div>`}function Ps(e){let n=e.sourceNodeId?_(e.sourceNodeId):void 0,t=n?.kind==="found"?n:void 0;return`<div class="screen">
+    <div class="subject">
+      <div class="thumb"><span class="draft-icon">${Xe}</span></div>
+      <div>
+        <div class="name">${f(e.name)}</div>
+        <div class="caption">Plan board of \u201C${f(e.sourceName)}\u201D \xB7 what changed, open questions, what\u2019s in the code</div>
+      </div>
+    </div>
+    <div class="row">
+      ${e.sourceNodeId?`<button class="btn btn-secondary" data-action="show-node" data-node="${f(e.sourceNodeId)}">Back to ${f(e.sourceName)}</button>`:""}
+      ${t?`<button class="btn btn-secondary" data-action="show-node" data-node="${f(t.nodeId)}">Show v2</button>`:""}
+    </div>
+  </div>
+  <div class="foot"><span class="hint">Answer the questions in your agent\u2019s chat, or in \u201CWhat I want\u201D on ${f(e.sourceName)}.</span></div>`}var Qe='<svg class="chev" width="8" height="8" viewBox="0 0 8 8" aria-hidden="true"><path d="M2.5 1.5 5 4 2.5 6.5" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"/></svg>',Is='<svg width="8" height="8" viewBox="0 0 8 8" aria-hidden="true"><path d="M3 1.5h3.5V5M6.5 1.5 1.5 6.5" fill="none" stroke="currentColor" stroke-linecap="round"/></svg>',be='<svg class="part-icon" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="2" width="8" height="8" rx="1.5" fill="none" stroke="currentColor"/></svg>',Rs='<svg class="export-icon" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1 11 6 6 11 1 6z" fill="none" stroke="currentColor"/></svg>',As='<svg class="setting-icon" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4h8M2 8h8" stroke="currentColor" stroke-linecap="round"/><circle cx="4.5" cy="4" r="1.5" fill="var(--bg)" stroke="currentColor"/><circle cx="7.5" cy="8" r="1.5" fill="var(--bg)" stroke="currentColor"/></svg>';function ft(e){return e.kind==="enum"?`${e.values.length} option${e.values.length===1?"":"s"}`:e.kind==="boolean"?"on / off":e.kind==="number"?"number":"text"}var Cs=(e,n)=>e.kind==="boolean"?n==="true"?"on":n==="false"?"off":n:n;function Ls(e){let n=e.kind==="enum"?e.values.map(t=>`<span class="set-val${t===e.defaultValue?" is-default":""}"${t===e.defaultValue?' title="Default"':""}>${f(t)}</span>`).join(""):`<span class="set-kind">${ft(e)}</span>${e.defaultValue?`<span class="set-val is-default" title="Default">${f(Cs(e,e.defaultValue))}</span>`:""}`;return`<div class="setting-row">
+    <code class="setting-name">${f(e.name)}</code>
+    <div class="setting-body">
+      ${e.description?`<span class="setting-doc">${f(e.description)}</span>`:""}
+      <span class="set-choices">${n}</span>
+    </div>
+  </div>`}var Es=e=>{let n=e.replace(/\s*(Renders an? |Doesn't render )[^.]*\.?/g,"").trim();return n.match(/^.*?[.!?](?=\s|$)/)?.[0]??n};function Ye(e,n){let t=Es(e.description),s=t?`<p class="part-doc">${f(t)}</p>`:"";if(e.props.length===0)return`<div class="part-card is-bare">
+      <div class="part-line">${be}<code class="part-name">${f(e.name)}</code><span class="part-count">look only</span></div>
+      ${s}
+    </div>`;let r=e.props.map(a=>`<span class="setting-chip" title="${f(a.description)}"><code>${f(a.name)}</code><span class="chip-kind">${f(ft(a))}</span></span>`).join(""),o=e.props.length;return`<details class="part-card" data-key="${f(n)}">
+    <summary>
+      <div class="part-line">${be}<code class="part-name">${f(e.name)}</code><span class="part-count">${o} setting${o===1?"":"s"}${Qe}</span></div>
+      ${s}
+      <div class="setting-chips">${r}</div>
+    </summary>
+    <div class="settings">${e.props.map(Ls).join("")}</div>
+  </details>`}var Ns=e=>`<div class="part-card is-bare is-plain"><div class="part-line">${be}<code class="part-name">${f(e)}</code><span class="part-count">no settings for design</span></div></div>`;function Bs(e,n){let t=Object.entries(e.defaults),s=t.length?`<p class="export-preset"><span class="caption">Your code presets</span>${t.map(([o,a])=>`<span class="preset"><code>${f(o)}</code> <b>${f(a)}</b></span>`).join("")}</p>`:"",r=e.wraps.length?e.wraps.map(o=>{let a=n.get(o);return a?Ye(a,`part:${e.name}:${o}`):Ns(o)}).join(""):'<p class="caption export-plain">No base part \u2014 plain HTML with your styles.</p>';return`<section class="export-card">
+    <div class="export-head">${Rs}<code class="export-name">${f(e.name)}</code><span class="export-tag">in your code</span></div>
+    ${s}
+    <div class="export-parts">${r}</div>
+  </section>`}function gt(){let e=i.base;if(e.status==="idle")return"";let n=l=>`<div class="panel-head"><span class="eyebrow">Built from</span>${l}</div>`;if(e.status==="loading"){let l=i.profile?.packages[0];return`<section class="base-panel" aria-busy="true">
+      ${n(`<span class="caption">Reading ${f(e.type)}${l?` from <code>${f(l.name)}</code>`:""}\u2026</span>`)}
+      <div class="skeleton"><span></span><span></span><span></span><span></span></div>
+    </section>`}if(e.status==="error"){let l=e.error.kind==="network"?'<button class="btn btn-secondary" data-action="retry-base">Try again</button>':"";return`<section class="base-panel">
+      ${n("")}
+      <div class="result${e.error.kind==="network"?" is-error":""}" role="${e.error.kind==="network"?"alert":"status"}">
+        <span>${f(e.error.message)}</span>${l}
+      </div>
+    </section>`}let t=e.spec,s=t.package.range&&t.package.range!==t.package.version?`Your package.json asks for <code>${f(t.package.range)}</code>, so the plugin read the newest match.`:t.package.range===""?"No version in your setup, so the plugin read the latest.":"",r=`<span class="pkg-chip"${s?` title="${f(s.replace(/<[^>]+>/g,""))}"`:""}><code>${f(t.package.name)}</code><span class="ver">${f(t.package.version)}</span></span>`,o=`<p class="base-lead">The code pieces a ${f(t.type)} is made of.
+    A <span class="legend is-part">${be}part</span> is usually a layer in Figma,
+    a <span class="legend is-setting">${As}setting</span> a component property.</p>`,a=new Map(t.parts.map(l=>[l.name,l])),d;if(t.wrapper){let l=new Set(t.wrapper.parts.flatMap(u=>u.wraps)),g=t.parts.filter(u=>!l.has(u.name));d=`<div class="group">
+        <div class="sub-head"><span class="label">Your components</span><span class="caption">from the shadcn file \xB7 ${f(t.wrapper.style)}</span></div>
+        <div class="exports">${t.wrapper.parts.map(u=>Bs(u,a)).join("")}</div>
+      </div>
+      ${g.length?`<div class="group">
+            <div class="sub-head"><span class="label">Also in the base</span><span class="caption">your code doesn\u2019t use ${g.length===1?"it":"them"} yet</span></div>
+            <div class="parts">${g.map(u=>Ye(u,`part:${u.name}`)).join("")}</div>
+          </div>`:""}`}else d=`<div class="group">
+        <div class="sub-head"><span class="label">Parts</span><span class="caption">${t.parts.length} in ${f(t.baseLabel)}</span></div>
+        <div class="parts">${t.parts.map(l=>Ye(l,`part:${l.name}`)).join("")}</div>
+      </div>`;let c=t.notes.map(l=>`<p class="base-note">${f(l)}</p>`).join(""),p=`<details class="sources" data-key="sources">
+      <summary>${Qe}<span>Where this comes from</span><span class="caption">${t.sources.length} file${t.sources.length===1?"":"s"} read</span></summary>
+      ${s?`<p class="caption sources-version">${s}</p>`:""}
+      <ul>${t.sources.map(l=>`<li><a href="${f(l.url)}" target="_blank" rel="noreferrer">${f(l.label)}${Is}</a></li>`).join("")}</ul>
+    </details>`;return`<section class="base-panel">
+    ${n(r)}
+    ${o}
+    ${c}
+    ${d}
+    ${p}
+  </section>`}var fe=12,en="new";function nn(e){let n=e.page;if(n!==void 0)return{pageId:n.id,pageName:n.name,container:e.kind==="place"?{nodeId:e.nodeId,name:e.name,nodeType:e.nodeType}:void 0}}function Ds(e){let n=e.kind==="not-component"?'<div><div class="label">This isn\u2019t a component</div><div class="caption">Select one component set to rebuild it \u2014 or a section or an empty frame to put a new one in.</div></div>':e.kind==="place"?`<div><div class="label">New component goes in \u201C${f(e.name)}\u201D</div><div class="caption">Pick its type below. Or select a component set to rebuild it.</div></div>`:'<div><div class="label">Select a component set on the canvas</div><div class="caption">To rebuild it. Or start a new one below \u2014 it goes on this page, or in a section you select.</div></div>',t=i.newType!==void 0&&I.indexOf(i.newType)>=fe,s=i.showAllTypes||t,o=(s?I:I.slice(0,fe)).map(c=>`<button class="tile" data-action="pick-new" data-type="${f(c)}" aria-pressed="${i.newType===c}">
+      ${He[c]}<span class="name">${f(c)}</span>
+    </button>`).join(""),a=s?"":`<button class="btn btn-ghost tiles-more" data-action="more-types">More types (${I.length-fe}): ${I.slice(fe).join(", ")}</button>`,d=i.newType?`<section class="want">
+        <label class="want-label" for="new-want">What I want</label>
+        <textarea id="new-want" class="want-text" data-field="newWant" rows="4" spellcheck="true"
+          placeholder="e.g. Success, error and info kinds, each with an icon, title, description and a close button.">${f(i.fields.newWant??"")}</textarea>
+        <p class="caption">In your own words, any language. The agent builds a new ${f(i.newType)} from the base with the repo\u2019s look and follows this.</p>
+        ${ut({nodeId:en})}
+      </section>`:"";return`<div class="screen">
+    <div class="prompt-empty">${st}${n}</div>
+    <div class="group">
+      <div class="row"><span class="label" style="flex:1">New component</span><span class="caption">Start from the base library</span></div>
+      <div class="tiles">${o}</div>
+      ${a}
+      <div class="row">
+        <input class="input" data-field="newTypeText" list="known-types-new" placeholder="Something else? Type its name" value="${f(i.fields.newTypeText??(i.newType&&!Je(i.newType)?i.newType:""))}" />
+        <button class="btn btn-secondary" data-action="set-new-typed">Set</button>
+      </div>
+      <datalist id="known-types-new">${I.map(c=>`<option value="${f(c)}"></option>`).join("")}</datalist>
+    </div>
+    ${d}
+    ${i.newType?gt():""}
+  </div>
+  ${Ms(e)}`}function ht(e){if(i.newType===void 0)return"Pick a type to start a new component \u2014 or select a component set to rebuild it.";if(e.kind==="not-component")return"Select a section or an empty frame to put it in \u2014 or nothing, for this page.";if(nn(e)===void 0)return"Click the canvas once, then come back \u2014 the plugin needs the page.";if(i.base.status==="loading")return"Reading the base\u2026";if(i.base.status==="error"&&i.base.error.kind==="network")return"The base couldn\u2019t be read \u2014 try again above.";if(i.file.fileKey===void 0)return"Paste the link to this file first."}function Ms(e){let n=ht(e),t=nn(e),s=t?.container?`in \u201C${t.container.name}\u201D`:t?`on page \u201C${t.pageName}\u201D`:"";return`<div class="foot">
+    <span class="hint">${n!==void 0?f(n):`Copies a prompt: a new <span class="label">${f(We(i.newType??""))}</span> from the base ${f(s)}, and a plan.`}</span>
+    <button class="btn btn-primary" data-action="copy-new-prompt" ${n===void 0?"":"disabled"}>Copy plan prompt</button>
+  </div>`}function Os(e,n){if(n===void 0)return"Draw or select your component \u2014 the v2 goes next to it.";if(!e||i.editingType)return"Confirm the type to continue.";if(i.base.status==="loading")return"Reading the base\u2026";if(i.base.status==="error"&&i.base.error.kind==="network")return"The base couldn\u2019t be read \u2014 try again above.";if(i.file.fileKey===void 0)return"Paste the link to this file first."}function js(e,n,t){let s=Os(e,t),r=t!==void 0&&_(t.nodeId)?.kind==="found";return`<div class="foot">
+    <span class="hint">${s!==void 0?n&&t===void 0?`New <span class="label">${f(n)}</span> \u2014 draw or select your component; the v2 goes next to it.`:f(s):r?"Updates the v2 and its plan with what you wrote.":"Copies a prompt for your agent: a v2 next to yours, and a plan."}</span>
+    <button class="btn btn-primary" data-action="copy-prompt" ${s===void 0?"":"disabled"}>Copy plan prompt</button>
+  </div>`}function _s(e){let n=document.createElement("textarea");n.value=e,n.setAttribute("readonly",""),n.style.position="fixed",n.style.top="-1000px",n.style.opacity="0",document.body.appendChild(n),n.select();let t=!1;try{t=document.execCommand("copy")}catch{t=!1}return n.remove(),t}function Ws(){let e=i.selection;if(e.kind!=="component"||i.profile===void 0||i.base.status==="loading")return;let n=e.stored?.type;if(n===void 0)return;let t=mt(e.nodeId),s=Yn({profile:i.profile,type:n,source:{nodeId:e.nodeId,name:e.name,pageName:e.pageName,shape:e.shape,variantCount:e.variantCount,properties:e.properties},fileKey:i.file.fileKey,spec:i.base.status==="ready"?i.base.spec:void 0,request:t});tn("plan",e.nodeId,s)}function Hs(){let e=i.selection;if(e.kind==="component"||e.kind==="board"||i.profile===void 0||i.newType===void 0||ht(e)!==void 0)return;let n=nn(e);if(n===void 0)return;let t=zn({profile:i.profile,type:i.newType,target:n,fileKey:i.file.fileKey,spec:i.base.status==="ready"?i.base.spec:void 0,request:ee(i.fields.newWant??"",[])});tn("plan",en,t)}function tn(e,n,t){let s=_s(t);i.copied={kind:e,forNode:n,text:t,ok:s},w(),!s&&navigator.clipboard&&navigator.clipboard.writeText(t).then(()=>{s=!0,i.copied={kind:e,forNode:n,text:t,ok:s},w()},()=>{}),s&&P({type:"notify",message:`${e==="plan"?"Plan":"Code"} prompt copied \u2014 paste it to your agent`})}function mt(e){let n=K(e),t=ee(n.text,n.references);return j===e&&(D!==void 0&&clearTimeout(D),D=void 0,j=void 0),P({type:"save-request",nodeId:e,record:t}),t}function Us(){let e=i.selection;if(e.kind!=="component"||i.profile===void 0||pt(e)!==void 0)return;let n=_(e.nodeId);if(n?.kind!=="found")return;let t=mt(e.nodeId),s=Zn({profile:i.profile,type:e.stored?.type??n.draft.type,source:{nodeId:e.nodeId,name:e.name},fileKey:i.file.fileKey,v2:{nodeId:n.nodeId,name:n.name,resolvedVersion:n.draft.resolvedVersion,summary:i.draft?.v2Summary},board:n.board,rows:n.rows,request:t,layout:i.draft?.layout??[]});tn("code",e.nodeId,s)}function Xn(e,n){let t=i.selection;t.kind!=="component"||e.trim()===""||(i.editingType=!1,i.newType=void 0,delete i.fields.typeText,delete i.fields.newTypeText,P({type:"save-type",nodeId:t.nodeId,record:{v:A,type:e,how:n}}))}function Fs(){let e=i.setup;if(e.choice===void 0)return"Pick a base or read package.json.";let n=e.detection;if(n!==void 0&&n.base===e.choice){let t=n.extras.some(s=>s.name==="sonner")?" + sonner":"";return`Saves: from ${n.source}${t}.`}return i.profile!==void 0&&i.profile.base===e.choice&&i.profile.decidedBy.how!=="picked"?"Saves: unchanged \u2014 still from the file read before.":"Saves: picked by hand \u2014 no package.json."}function sn(){let e=i.setup;return e.loading||e.readFailed?!1:e.choice!==void 0&&(e.choice!=="other"||e.otherText.trim()!=="")}function Q(e){let n=i.setup;n.loading=!1,n.detection=void 0,n.error=e,n.readFailed=!0,w()}function rn(e,n,t){let s=i.setup,r=Tn(e);if(!r.ok){Q(`${t}: ${r.error.message}`);return}s.loading=!1,s.error="",s.readFailed=!1,s.detection={...r.value,how:n,source:t},s.choice=r.value.base,delete i.fields.pkgText,r.value.base==="other"&&(s.otherText=""),w()}function Ks(e){return typeof e.text=="function"?e.text():new Promise((n,t)=>{let s=new FileReader;s.onload=()=>n(typeof s.result=="string"?s.result:""),s.onerror=()=>t(s.error??new Error("read failed")),s.readAsText(e)})}async function on(e){let n=i.setup;n.loading=!0,n.error="",n.readFailed=!1,n.detection=void 0,w();let t;try{t=await Ks(e)}catch{Q(`Couldn\u2019t read ${e.name}. Try Choose\u2026 again, or pick the base by hand.`);return}try{rn(t,"package.json",e.name)}catch(s){Q(`Couldn\u2019t read ${e.name}: ${s instanceof Error?s.message:String(s)}`)}}async function qs(){let e=i.setup,n=se(e.githubUrl);if(n===void 0){e.error="That doesn\u2019t look like a GitHub link. Paste the link to a package.json or to the repository.",w();return}e.loading=!0,e.error="",e.readFailed=!1,e.detection=void 0,w();try{let t=await fetch(n);if(!t.ok){Q(t.status===404?"Not found. Check the link \u2014 and if the repository is private, upload the file instead.":`GitHub answered ${t.status}. Try again, or upload the file.`);return}rn(await t.text(),"github",e.githubUrl.trim())}catch{Q("Couldn\u2019t reach GitHub. Check the connection, or upload the file.")}}function Vs(){let e=i.setup;if(e.choice===void 0||!sn())return;let n=i.profile;if(e.detection===void 0&&n!==void 0&&n.base===e.choice&&n.decidedBy.how!=="picked"){P({type:"save-profile",profile:{...n,componentsPath:e.componentsPath.trim(),updatedAt:new Date().toISOString()}});return}P({type:"save-profile",profile:Rn({choice:e.choice,otherText:e.otherText,componentsPath:e.componentsPath,detection:e.detection})})}function qe(e){return $.querySelector(`[data-field="${e}"]`)?.value??""}$.addEventListener("click",e=>{let n=e.target.closest("[data-action]");if(!n)return;let t=n.dataset.action;switch(t){case"choose":{i.setup.choice=n.value,i.setup.readFailed&&(i.setup.readFailed=!1,i.setup.error=""),w(),i.setup.choice==="other"&&$.querySelector('[data-field="otherText"]')?.focus();return}case"pick-file":ze=void 0,L.value="",L.click();return;case"read-github":qs();return;case"save-profile":Vs();return;case"cancel-setup":i.view="home",w();return;case"dismiss-notice":i.notice=void 0,w();return;case"read-pasted":{let s=i.fields.pkgText??"";if(s.trim()==="")return;rn(s,"package.json","pasted package.json");return}case"change-base":i.notice=void 0,i.setup=Ze(i.profile),i.view="setup",w();return;case"confirm-guess":Xn(n.dataset.type??"",n.dataset.how==="picked"?"picked":"guessed");return;case"set-typed":{let s=xe(qe("typeText"));if(s===""){$.querySelector('[data-field="typeText"]')?.focus();return}Xn(s,Je(s)?"picked":"typed");return}case"edit-type":i.editingType=!0,w();return;case"pick-new":{let s=n.dataset.type??"";i.newType=i.newType===s?void 0:s,delete i.fields.newTypeText,i.copied?.forNode===en&&(i.copied=void 0),w();return}case"copy-prompt":Ws();return;case"copy-new-prompt":Hs();return;case"more-types":i.showAllTypes=!0,w();return;case"copy-code-prompt":Us();return;case"pick-refs":{let s=i.selection;if(s.kind!=="component")return;i.picking={subjectNodeId:s.nodeId,subjectName:s.name,nodes:[]},P({type:"pick-start",subjectNodeId:s.nodeId}),w();return}case"pick-add":case"pick-cancel":{let s=i.picking;if(!s)return;if(t==="pick-add"){let r=K(s.subjectNodeId).references;for(let o of s.nodes)r.some(a=>a.nodeId===o.nodeId)||r.push({nodeId:o.nodeId,name:o.name,takeOnly:""});Ge(s.subjectNodeId,0)}i.picking=void 0,P({type:"pick-end",subjectNodeId:s.subjectNodeId}),w();return}case"remove-ref":{let s=i.selection;if(s.kind!=="component")return;K(s.nodeId).references.splice(Number(n.dataset.index),1),Ge(s.nodeId,0),w();return}case"show-node":n.dataset.node&&P({type:"show-node",nodeId:n.dataset.node});return;case"save-file-link":{let s=Fn(qe("fileLink"));if(s===void 0){i.fileLinkError="That isn\u2019t a Figma file link. In Figma: Share \u2192 Copy link.",w();return}delete i.fields.fileLink,P({type:"save-file-key",fileKey:s});return}case"forget-file-link":i.file={fileKey:void 0,how:"missing"},w();return;case"retry-base":rt(!0),w();return;case"set-new-typed":{let s=xe(qe("newTypeText"));i.newType=s||void 0,w();return}}});$.addEventListener("input",e=>{let n=e.target,t=n.dataset.field,s=i.selection;if(s.kind==="component"&&(t==="wantText"||t==="refOnly")){let d=K(s.nodeId);if(t==="wantText")d.text=n.value;else{let c=d.references[Number(n.dataset.index)];c&&(d.references[Number(n.dataset.index)]={...c,takeOnly:n.value})}Ge(s.nodeId);return}if(t==="typeText"||t==="newTypeText"||t==="fileLink"||t==="pkgText"||t==="newWant"){if(i.fields[t]=n.value,t==="pkgText"){let d=$.querySelector('[data-action="read-pasted"]');d&&(d.disabled=n.value.trim()==="")}return}let r=i.setup;if(t==="otherText")r.otherText=n.value;else if(t==="componentsPath")r.componentsPath=n.value;else if(t==="githubUrl")r.githubUrl=n.value;else return;let o=$.querySelector('[data-action="read-github"]');o&&(o.disabled=r.githubUrl.trim()==="");let a=$.querySelector('[data-action="save-profile"]');a&&(a.disabled=!sn())});$.addEventListener("keydown",e=>{if(e.key!=="Enter")return;let n=e.target.dataset.field,t=n==="githubUrl"?"read-github":n==="fileLink"?"save-file-link":n==="typeText"?"set-typed":n==="newTypeText"?"set-new-typed":void 0;t&&$.querySelector(`[data-action="${t}"]`)?.click()});$.addEventListener("focusout",e=>{let n=e.target.dataset.field;(n==="wantText"||n==="refOnly")&&X()});window.addEventListener("pagehide",X);$.addEventListener("focusin",e=>{let n=e.target;n instanceof HTMLTextAreaElement&&n.dataset.prompt!==void 0&&n.select()});var L=document.createElement("input");L.type="file";L.accept=".json,application/json";L.style.cssText="position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;";L.tabIndex=-1;L.dataset.file="";document.body.append(L);var ze,yt=()=>{let e=L.files?.[0];e===void 0||e===ze||(ze=e,on(e))};L.addEventListener("change",yt);L.addEventListener("input",yt);$.addEventListener("dragover",e=>{let n=e.target.closest("[data-drop]");n&&(e.preventDefault(),n.classList.add("is-over"))});$.addEventListener("dragleave",e=>{e.target.closest("[data-drop]")?.classList.remove("is-over")});window.addEventListener("dragover",e=>e.preventDefault());window.addEventListener("drop",e=>{if(e.preventDefault(),i.view!=="setup"||e.target?.closest?.("[data-drop]"))return;let n=e.dataTransfer?.files[0];n&&on(n)});$.addEventListener("drop",e=>{let n=e.target.closest("[data-drop]");if(!n)return;e.preventDefault(),n.classList.remove("is-over");let t=e.dataTransfer?.files[0];t&&on(t)});function Gs(e){let n=(t,s,r=M[t])=>({v:1,base:t,baseLabel:r,packages:s,componentsPath:t==="shadcn-baseui"?"packages/ui":"",decidedBy:{how:"picked",source:"",note:""},updatedAt:new Date().toISOString()});switch(e){case"1":return{...n("shadcn-baseui",[{name:"@base-ui/react",version:"^1.4.1"}]),extras:[{name:"sonner",version:"2.0.7"}],decidedBy:{how:"package.json",source:"package.json",note:"Also uses 20 Radix packages \u2014 mixed; Base UI chosen."}};case"picked":return n("shadcn-baseui",[{name:"@base-ui/react",version:""}]);case"radix":return n("shadcn-radix",[{name:"radix-ui",version:"^1.4.3"}]);case"aria":return n("react-aria",[{name:"react-aria-components",version:"^1.13.0"}]);case"mui":return n("mui",[{name:"@mui/material",version:"^7.0.0"}]);case"other":return n("other",[],"Chakra UI");default:return}}var F="204:118",we="1310:42",ke="1316:7",bt={nodeId:we,name:"Popover \xB7 v2",draft:JSON.stringify({v:1,sourceNodeId:F,sourceName:"Popover",type:"Popover",base:"shadcn-baseui",baseVersion:"^1.4.1",resolvedVersion:"1.4.1",builtFrom:[],look:"designer",createdAt:"2026-03-02T14:05:00.000Z",updatedAt:"2026-03-03T08:45:00.000Z",boardNodeId:ke}),mapping:JSON.stringify({v:1,rows:[{id:"r1",figma:{kind:"layer",path:"Panel"},code:{kind:"part",name:"Popover.Popup"},source:"base"},{id:"r2",figma:{kind:"layer",path:"Panel/Header/Title"},code:{kind:"part",name:"Popover.Title"},source:"base"},{id:"r3",figma:{kind:"layer",path:"Panel/Header/Close"},code:{kind:"part",name:"IconButton"},source:"extension",note:"top right of the header, 24\xD724, ghost; wraps Popover.Close"},{id:"r4",figma:{kind:"layer",path:"Panel/Arrow"},code:{kind:"part",name:"Popover.Arrow"},source:"base",note:"the current popover draws no arrow"},{id:"r5",figma:{kind:"layer",path:"Panel"},code:{kind:"css"},source:"styling",note:"padding 16 (code: 12); radius 12 (code: 8); shadow-md (code: shadow-lg)"},{id:"r6",figma:{kind:"property",name:"Side",values:["Top","Bottom","Left","Right"]},code:{kind:"prop",name:"side",on:"Popover.Positioner"},source:"base"},{id:"r7",figma:{kind:"property",name:"Align",values:["Start","Center","End"]},code:{kind:"prop",name:"align",on:"Popover.Positioner"},source:"base",note:"designer's Placement=Beside \u2192 Side=Right, Align=Start"},{id:"r9",figma:{kind:"property",name:"Show close button"},code:{kind:"part",name:"IconButton"},source:"extension"}]})},Ys=['Default variant "Side=Bottom, Align=Center" (all 8 variants lay out the same):',"- Root: vertical, hug width, hug height, horizontally centered","- Panel: vertical, hug width up to max 320, hug height, gap 12, padding 16","- Panel/Header: horizontal, fill width, hug height, no wrap, gap 8, vertically centered \u2014 Title and Close stay on one line","- Panel/Header/Title: text, wraps at the frame\u2019s width, height grows"],vt={nodeId:ke,name:"Popover \xB7 v2 plan",board:JSON.stringify({v:1,draftNodeId:we,sourceNodeId:F,updatedAt:"2026-03-03T08:45:00.000Z"})},zs=[{nodeId:"388:9",name:"Moodboard \u2014 filter panel",nodeType:"RECTANGLE"},{nodeId:"204:131",name:"Header=Title, Placement=Below",nodeType:"COMPONENT"}],J,wt="ds_loop:preview:request",kt=(()=>{try{let e=sessionStorage.getItem(wt);return e===null?void 0:JSON.parse(e)}catch{return}})();function Qn(e){let n=e.get("sel"),t={id:"0:1",name:"Toast"};return n==="other"?{kind:"not-component",count:2,page:t}:n==="section"?{kind:"place",nodeId:"95:1",name:"Notifications",nodeType:"SECTION",page:t}:n==="board"?{kind:"board",nodeId:ke,name:vt.name,sourceNodeId:F,sourceName:"Popover"}:n==="draft"?{kind:"component",nodeId:we,name:bt.name,pageName:"04 \xB7 Overlays",shape:"set",variantCount:8,properties:[],stored:void 0,request:void 0,draftOf:{nodeId:F,name:"Popover"}}:n==="toast"?{kind:"component",nodeId:"90:1",name:"Toast",pageName:"Toast",shape:"set",variantCount:3,properties:[{name:"Type",kind:"variant",values:["Success","Error","Info"]}],stored:e.get("type")?{v:1,type:e.get("type")??"",how:"picked"}:void 0,request:void 0,draftOf:void 0}:n==="frame"?{kind:"component",nodeId:"91:1",name:"Frame 12",pageName:"Toast",shape:"single",variantCount:1,properties:[],stored:void 0,request:void 0,draftOf:void 0}:n!=="set"?{kind:"none",page:t}:{kind:"component",nodeId:F,name:"Popover",pageName:"04 \xB7 Overlays",shape:"set",variantCount:18,properties:[{name:"Show close button",kind:"boolean",values:[]},{name:"Header",kind:"variant",values:["None","Title","Title + description"]},{name:"Placement",kind:"variant",values:["Above","Below","Beside"]},{name:"Density",kind:"variant",values:["Compact","Comfortable"]}],stored:e.get("type")?{v:1,type:e.get("type")??"",how:"picked"}:void 0,request:kt,draftOf:void 0}}function Ve(e,n){let t=n.kind==="component"?n.draftOf?.nodeId??n.nodeId:n.kind==="board"?n.sourceNodeId:void 0;if(t===void 0)return;let s=e.get("draft")==="1"?[bt]:[],r=e.get("board")==="0"?[]:[vt],o=In(t,s,r),a=o.kind==="found";return{type:"draft",sourceNodeId:t,lookup:o,layout:a?Ys:[],v2Summary:a?{shape:"set",variantCount:8,properties:[{name:"Side",kind:"variant",values:["Top","Bottom","Left","Right"]}]}:void 0}}function Zs(e){let n=new URLSearchParams(location.search),t=s=>setTimeout(()=>ge(s),0);if(J??(J=n.get("file")==="0"?{fileKey:void 0,how:"missing"}:{fileKey:"DsLoopTestFileKey00001",how:"api"}),e.type==="ready"){let s=Qn(n);t({type:"init",fileName:"Preview",profile:Gs(n.get("profile")),selection:s,file:J});let r=Ve(n,s);r&&t(r)}else if(e.type==="refresh"){i.picking||t({type:"selection",selection:i.selection});let s=Ve(n,i.selection);s&&t(s)}else if(e.type==="show-node"||e.type==="pick-end"){let s=e.type==="show-node"?e.nodeId:e.subjectNodeId,r=new URLSearchParams(n);r.set("sel",s===we?"draft":s===ke?"board":"set"),s===F&&r.set("type","Popover"),history.replaceState(null,"",`?${r.toString()}`);let o=Qn(r);t({type:"selection",selection:o});let a=Ve(r,o);a&&t(a)}else if(e.type==="pick-start")t({type:"pick-selection",nodes:[]}),setTimeout(()=>ge({type:"pick-selection",nodes:zs}),900);else if(e.type==="save-request"){kt=e.record;try{sessionStorage.setItem(wt,JSON.stringify(e.record))}catch{}}else if(e.type==="save-file-key")J={fileKey:e.fileKey,how:"pasted"},t({type:"file",file:J});else if(e.type==="cache-get"){let s;try{let r=sessionStorage.getItem(e.key);s=r===null?void 0:JSON.parse(r)}catch{s=void 0}t({type:"cache-value",id:e.id,value:s})}else if(e.type==="cache-set")try{sessionStorage.setItem(e.key,JSON.stringify(e.value))}catch{}else e.type==="save-profile"?t({type:"profile-saved",profile:e.profile}):e.type==="save-type"&&i.selection.kind==="component"&&t({type:"selection",selection:{...i.selection,stored:e.record}})}et||(window.dsLoopReceive=ge);w();P({type:"ready"});})();
+
+    </script>
+  </body>
+</html>

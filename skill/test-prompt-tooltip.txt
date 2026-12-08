@@ -1,0 +1,17 @@
+[ds-loop v1 · draft]
+Build a v2 draft of a Tooltip in Figma, from the base library's code.
+
+File: https://www.figma.com/design/DsLoopTestFileKey00001
+the designer's component: "Tooltip" (node 1:26) on page "Tooltip"
+Base: shadcn + Base UI (@base-ui/react ^1.4.1); components live in packages/ui
+Base sources to read: https://ui.shadcn.com/r/styles/base-nova/tooltip.json, https://cdn.jsdelivr.net/npm/@base-ui/react@1.4.1/tooltip/index.d.ts
+
+Do:
+1. Read the base's parts and props for Tooltip from the sources above.
+2. Build the draft to the right of the designer's component, named "Tooltip · v2 draft".
+   One layer per code part, one component property per code prop. Only what the base has.
+3. Write shared plugin data on the draft (namespace "ds_loop"):
+   - "draft": {"v":1,"sourceNodeId":"1:26","type":"Tooltip","base":"shadcn-baseui",…}
+   - "mapping": the table, Figma layer/property → code part/prop/css, source "base".
+4. Do not touch the designer's component.
+Reply with the draft's node id and the table as a short list.

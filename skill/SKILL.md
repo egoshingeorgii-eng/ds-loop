@@ -1,0 +1,50 @@
+---
+name: ds-loop
+description: DS Loop prompts from the Figma plugin. Use when a message starts with `[ds-loop v1 · plan]` (rebuild the designer's component as `<name> · v2` in Figma — structure from the base library, look from our repo — write the mapping table, and put a plan board next to it; `[ds-loop v1 · draft]` is the old name of the same prompt) or `[ds-loop v1 · code]` (write the v2 as code on the project's base in the components folder, a Storybook page with an "In context" section of five real places, Figma and Storybook screenshots side by side, one report).
+---
+
+# DS Loop — agent side
+
+The DS Loop Figma plugin hands you work as a pasted prompt. Read **only** the
+file for its header:
+
+| Header | Read |
+| --- | --- |
+| `[ds-loop v1 · plan]` | [`plan.md`](plan.md) |
+| `[ds-loop v1 · draft]` | [`plan.md`](plan.md) — the plugin's old prompt: "What I want" `—`, no references; its "Only what the base has" line no longer applies |
+| `[ds-loop v1 · code]` | [`code.md`](code.md) |
+| `[ds-loop v2 …]` or higher | reply "This prompt is newer than the ds-loop skill — update the skill" and stop |
+
+Both halves:
+
+- Shared data is fixed in [`../CONTRACT.md`](../CONTRACT.md): §1 `profile`,
+  §1a `helpers`, §3 `draft` / `mapping` / `board`, §4a `request`. Read the
+  section you write before writing it.
+- You run in the product repo (usually a monorepo) — that is where
+  "ours" lives: the current component, its usages, hand-made copies.
+- **Project notes**: if [`local.md`](local.example.md) exists next to this
+  file, read it first. It holds this project's folders, file keys and
+  commands (git-ignored, written by the designer from `local.example.md`)
+  and wins over the examples in these files. Without it, find them per
+  `code.md` step 0 and name what you found.
+- Figma goes through the official Figma MCP. Before the first `use_figma`
+  load `figma-use` and the person's own Figma rules skill if they have one
+  (it wins on placement, naming and board style).
+- Every `use_figma` script starts with the helpers prelude and uses the
+  helpers (`plan.md` → "Helpers"); the budget rules there apply to both
+  halves.
+- **Never create Figma files** (no `create_new_file`, no test or scratch
+  files): work only in the file from the prompt. Need a sandbox — ask.
+- **The designer's component is the source: read it, never write to it** —
+  no edits, moves or plugin data. Same for every node you did not create,
+  references included.
+- Text written into Figma is English; replies are in the designer's language.
+
+Outside Figma, a plan run makes one Bash call: `../tools/gather.mjs` (versions, base,
+ours, census as one digest — `plan.md` step 1).
+
+Files next to this one, read when a step points at them:
+`reading-sources.md` (base sources, Tailwind → numbers), `code-census.md`,
+`plan-board.md`, `apg-checks.md`, `in-context.md`, `story-shots.mjs`.
+`figma-helpers.js` is the helpers' source — do not read it; the table in
+`plan.md` is its reference, and `helpers-install.js` is pasted by a subagent.

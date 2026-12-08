@@ -1,0 +1,34 @@
+[ds-loop v1 · plan]
+Rebuild the designer's Toast as "Toast · v2" in Figma and put a plan board next to it.
+Read and follow `~/Documents/GitHub/ds-loop/skill/SKILL.md`.
+
+File: https://www.figma.com/design/DsLoopExampleFileKey01
+The designer's component: "Toast" (node 520:1) on page "Toast"
+  Link: https://www.figma.com/design/DsLoopExampleFileKey01?node-id=520-1
+  Component set, 3 variants; properties: none
+Base: shadcn + Base UI (@base-ui/react ^1.4.1, sonner 2.0.7); components live in packages/ui
+Version: the project declares sonner 2.0.7. Resolve the exact version from the repo's lockfile and read every source at that version.
+  The links below are for 2.0.7 (the declared version). If the lockfile has another version, open that version's file list and take paths from it — files move between versions, so don't just swap the version into a link.
+Base sources (starting points; list the version's real files before reading):
+- https://ui.shadcn.com/r/styles/base-nova/sonner.json
+- https://cdn.jsdelivr.net/npm/sonner@2.0.7/dist/index.d.mts
+- https://data.jsdelivr.com/v1/packages/npm/sonner@2.0.7?structure=flat
+Note: shadcn’s toast is Sonner: it wraps the third-party sonner package, not Base UI. Base UI’s own Toast (@base-ui/react/toast) is the other option.
+
+What I want:
+—
+
+References:
+—
+
+Do:
+1. Read the base (parts, props) at the lockfile version, and our repo's current Toast in packages/ui (its look).
+2. Build "Toast · v2" in free space inside the designer's section: structure from the base,
+   look from the repo's component as this file's variables (the designer's look where "What I want" asks for it),
+   the designer's extras kept and marked. The v2 is a new node beside the designer's component, never that component
+   itself (its id differs from the source's); update an existing v2 in place only when it is such a separate node.
+3. Write shared plugin data (namespace "ds_loop"): "draft" and "mapping" on the v2, "board" on the plan board.
+4. Plan board next to it: what changed and why, open questions, what's in the code (where our component is used,
+   hand-made ones and what they do that the design lacks).
+5. Do not touch the designer's component or any other node.
+Reply with links to the v2 and the board, a short list of changes, and the questions.

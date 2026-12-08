@@ -1,0 +1,5 @@
+#!/bin/sh
+# Blocks a commit that would publish secrets, emails, real Figma links or
+# words from your private .leak-denylist. Enable once per clone:
+#   git config core.hooksPath .githooks
+exec node "$(git rev-parse --show-toplevel)/tools/check-leaks.mjs"

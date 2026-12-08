@@ -1,0 +1,62 @@
+# The plan board
+
+A frame next to the v2, named `<sourceName> · v2 plan`, for the designer to
+read and answer. English, short lines, no node ids, no "test" wording. When a
+line points at a node (the source, the v2, a reference), make the phrase a
+hyperlink to it (`setRangeHyperlink(start, end, { type: 'NODE', value: id })`)
+instead of naming it by id.
+
+## Content — five cards, in this order
+
+1. **Header** — title `<sourceName> · v2 — plan`; one line: "Structure:
+   <base label> <version> · Look: <repo component path | your component> ·
+   Built <date>"; one line quoting "What I want" (or "No request text").
+   When an optional part is off by default and other properties show only
+   through it (arrow), a row of instances with it on (SKILL step 7).
+2. **Decisions made — change if you disagree** — the choices you settled
+   yourself, one line each: "**decision** — why (APG / repo / reference)".
+   E.g. "**Density = Compact kept as a popover** — it holds a button, so it
+   must take focus (APG)"; "**Header = None drawn as its own variant** — the
+   title is optional in the base (`Popover.Title`)". This card
+   comes first because it is what the designer reacts to.
+3. **What changed and why** — one line per change from the source to the v2,
+   grouped: *Structure* (layers / properties renamed or re-expressed,
+   `Placement = Beside` → `Side = Right, Align = Start`, 18 variants merged
+   into `Header` × `Side` / `Align`), *Look* (each value that differs from the
+   source, with where it came from), *Kept and marked* (extensions, content
+   types and styling rows). Nothing is left out, so there is no "left out"
+   group. Each line: "**what** — why".
+4. **Questions** — only genuine forks: product meaning, or the designer's
+   inputs contradicting each other. Numbered, each answerable in one word or
+   a choice, your recommended answer after the arrow ("1. 'Keep my spacing'
+   says 12 px, the moodboard reference looks like 16: 12 or 16? → 16"). None →
+   "No open questions."
+5. **What's in the code** — from `code-census.md`: one line with usage counts
+   per app; the base the component is on today; overrides and hand-made ones
+   that matter, each with what it means for the v2. Practices checked:
+   the repo's own UI guidelines (if it has any), WAI-ARIA APG (name the APG rule you relied on, e.g.
+   "tooltip: no focusable content; opens on hover and focus; Esc closes").
+
+## Layout — `H.board` draws it
+
+`H.board({ name, node, parent, x, y, cards })` (plan.md "Helpers") builds
+this layout; pass content only:
+
+- board: vertical, width 960, padding 32, gap 24, white, radius 16, no clip;
+- card: vertical, FILL, padding 24, gap 12, radius 12, 1 px border
+  (e.g. `slate-200`), white; title in the file's semibold style
+  (first card `lg`, others `base`), lines in the regular 14 style, FILL,
+  wrapping;
+- line strings: `**bold**` → a range in the bold text style (both ranges
+  keep a style, so readback passes), `[label](#node-id)` → node hyperlink,
+  a leading `~` → secondary colour; `{ row: [label, text] }` → label left,
+  text right; `{ instances, caption }` → a row of instances (the header's
+  "Show arrow on" examples);
+- colours `slate-700` body, `slate-900` titles, `slate-500` secondary;
+  styles default to `Text/…` — another file passes `styles` / `colors`
+  from its token cache.
+
+## Update in place
+
+The board is found by `draft.boardNodeId` (or by `board.draftNodeId`). On a
+rebuild, keep the frame and its id, replace its children, update `board`.

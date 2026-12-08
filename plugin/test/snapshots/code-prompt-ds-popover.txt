@@ -1,0 +1,54 @@
+[ds-loop v1 · code]
+Write the designer's Popover in code from "Popover · v2", on shadcn + Base UI, in the repo's components folder (find it).
+Read and follow `~/Documents/GitHub/ds-loop/skill/SKILL.md`.
+
+File: https://www.figma.com/design/DsLoopExampleFileKey01
+The designer's component: "Popover" (node 204:118)
+  Link: https://www.figma.com/design/DsLoopExampleFileKey01?node-id=204-118
+v2: "Popover · v2" (node 1310:42)
+  Link: https://www.figma.com/design/DsLoopExampleFileKey01?node-id=1310-42
+  Component set, 12 variants; properties: Side (variant: Top / Bottom / Left / Right), Align (variant: Start / Center / End), Show arrow (boolean), Show close button (boolean), Title (text)
+Plan board: "Popover · v2 plan" (node 1316:7)
+  Link: https://www.figma.com/design/DsLoopExampleFileKey01?node-id=1316-7
+Base: shadcn + Base UI (profile.base "shadcn-baseui"); packages: @base-ui/react (no range declared); components live in not set — find the UI library in the repo (under libs/ or packages/, with components.json) and say which
+Version: the v2 was built from @base-ui/react 1.4.1 (the lockfile version). Write the code against the version in the lockfile.
+
+Mapping table on the v2 (Figma → code · source — note):
+- Panel → Popover.Popup · base
+- Panel/Header/Title → Popover.Title · base
+- Panel/Header/Close → IconButton · extension — top right of the header, 24×24, ghost; wraps Popover.Close
+- Panel/Arrow → Popover.Arrow · base — the current popover draws no arrow
+- Panel → none — CSS · styling — padding 16 (code: 12); radius 12 (code: 8); border 1 neutral-200 (code: none); shadow-md (code: shadow-lg); w-80 320 (code: w-72 288)
+- Side = Top / Bottom / Left / Right → side on Popover.Positioner · base
+- Align = Start / Center / End → align on Popover.Positioner · base — designer's Placement=Beside → Side=Right, Align=Start
+- Show arrow → Popover.Arrow · base — off = no Arrow rendered
+- Show close button → IconButton · extension
+- Title → children on Popover.Title · base
+
+What I want (latest):
+Keep my spacing. Close button in the header, top right. Density=Compact — decide if it should stay a popover.
+
+References:
+- https://www.figma.com/design/DsLoopExampleFileKey01?node-id=204-131 "Header=Title, Placement=Below, Density=Comfortable" — take only the header spacing
+- https://www.figma.com/design/DsLoopExampleFileKey01?node-id=388-9 "Moodboard — filter panel"
+
+Layout rules from the v2's auto layout (layer paths as in the table):
+Default variant "Side=Bottom, Align=Center" (2 of 4 other variants differ — below):
+- Root: vertical, hug width, hug height, horizontally centered
+- Panel: vertical, hug width up to max 320, hug height, gap 12, padding 16
+- Panel/Header: horizontal, fill width, hug height, no wrap, gap 8, vertically centered — Title and Close stay on one line
+- Panel/Header/Title: text, wraps at the frame’s width, height grows
+- Panel/Body: text, wraps at the frame’s width, height grows
+- Arrow: absolute — outside the auto layout, placed by hand
+- Only in "Side=Left, Align=Center", "Side=Right, Align=Center": Root: horizontal, hug width, hug height, vertically centered
+
+Do:
+1. Folder and branch per the skill's step 2: the pipeline's one folder, a branch per component (never main).
+2. Read the v2 and the plan board in Figma. Where the board's answered questions and the table disagree, ask.
+3. Write the Popover in the repo's components folder (find it): base parts as they are, "extension" rows composed on top of the base (no fork),
+   "styling" rows as classes. Follow the layout rules — they decide wrapping, hugging, gaps and padding.
+4. Behaviour and keyboard per WAI-ARIA APG.
+5. A Storybook page with an "In context" section: 5 real places in the product where it is used.
+6. Figma and Storybook screenshots side by side.
+7. Do not change the designer's component.
+Reply with one short report: files changed, the Storybook page, the screenshots, open questions.

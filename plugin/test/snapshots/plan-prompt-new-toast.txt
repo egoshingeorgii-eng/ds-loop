@@ -1,0 +1,33 @@
+[ds-loop v1 · plan]
+Build a new Toast as "Toast" in Figma from the base, with our repo's look, and put a plan board next to it.
+Read and follow `~/Documents/GitHub/ds-loop/skill/SKILL.md`.
+
+File: https://www.figma.com/design/DsLoopExampleFileKey01
+The designer's component: none — a new Toast from the base
+Place it: page "Toast" (node 510:1), inside section "Notifications" (node 520:5)
+  Link: https://www.figma.com/design/DsLoopExampleFileKey01?node-id=520-5
+Base: shadcn + Base UI (@base-ui/react ^1.4.1, sonner 2.0.7); components live in packages/ui
+Version: the project declares sonner 2.0.7. Resolve the exact version from the repo's lockfile and read every source at that version.
+  The links below are for 2.0.7 (the declared version). If the lockfile has another version, open that version's file list and take paths from it — files move between versions, so don't just swap the version into a link.
+Base sources (starting points; list the version's real files before reading):
+- https://ui.shadcn.com/r/styles/base-nova/sonner.json
+- https://cdn.jsdelivr.net/npm/sonner@2.0.7/dist/index.d.mts
+- https://data.jsdelivr.com/v1/packages/npm/sonner@2.0.7?structure=flat
+Note: shadcn’s toast is Sonner: it wraps the third-party sonner package, not Base UI. Base UI’s own Toast (@base-ui/react/toast) is the other option.
+
+What I want:
+Success, error and info kinds.
+
+References:
+—
+
+Do:
+1. Read the base (parts, props) at the lockfile version, and our repo's current Toast in packages/ui if there is one (its look).
+2. Build "Toast" in free space inside "Notifications": structure from the base, look from the repo's component as this file's
+   variables (the base's look where the repo has none; "What I want" first). A component set when the base has variants.
+3. Write shared plugin data (namespace "ds_loop"): "type" and "draft" (sourceNodeId "" — no designer component) and
+   "mapping" on "Toast", "board" on the plan board.
+4. Plan board next to it: what was built and why, open questions, what's in the code (where our component is used,
+   hand-made ones and what they do that the design lacks).
+5. Do not change any other node.
+Reply with links to "Toast" and the board, a short list of what's in it, and the questions.

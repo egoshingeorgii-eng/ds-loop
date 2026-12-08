@@ -1,0 +1,82 @@
+// The real bundle (dist/code.js — run `npm run build` first) against a mocked
+// Figma: the request typed in the plugin is saved on the designer's component
+// and comes back when the plugin is opened again.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { add, node, openPlugin, world } from './harness/figmaMock.ts';
+
+// Synthetic nodes (the Sample DS Popover, test/sampleDs.ts).
+function popoverWorld() {
+  const w = world();
+  const set = add(w, node('204:118', 'COMPONENT_SET', 'Popover', w.page));
+  const variant = add(w, node('204:131', 'COMPONENT', 'Header=Title', set));
+  const moodboard = add(w, node('388:9', 'RECTANGLE', 'Moodboard — filter panel', w.page));
+  return { w, set, variant, moodboard };
+}
+
+const record = (text: string) => ({
+  v: 1,
+  text,
+  references: [{ nodeId: '388:9', name: 'Moodboard — filter panel', takeOnly: 'the close button' }],
+  updatedAt: '2026-03-03T09:00:00.000Z',
+});
+
+const selectionOf = (posted: Array<Record<string, unknown>>) => {
+  const last = [...posted].reverse().find((m) => m.type === 'init' || m.type === 'selection');
+  return last?.selection as Record<string, unknown> | undefined;
+};
+
+test('request saved on the set comes back on reopen — set or a variant selected', async () => {
+  const { w, set, variant } = popoverWorld();
+  w.page.selection = [variant];
+  const first = openPlugin(w);
+  await first.send({ type: 'ready' });
+  await first.send({ type: 'save-request', nodeId: '204:118', record: record('Keep my spacing.') });
+  assert.ok(set.getSharedPluginData('ds_loop', 'request').includes('Keep my spacing.'));
+
+  const again = openPlugin(w);
+  await again.send({ type: 'ready' });
+  assert.deepEqual((selectionOf(again.posted)?.request as { text: string }).text, 'Keep my spacing.');
+
+  w.page.selection = [set];
+  const third = openPlugin(w);
+  await third.send({ type: 'ready' });
+  // JSON round-trip: the vm's objects come from another realm.
+  assert.deepEqual(JSON.parse(JSON.stringify(selectionOf(third.posted)?.request)), record('Keep my spacing.'));
+});
+
+test('selecting the component again after something else sends its request', async () => {
+  const { w, set, moodboard } = popoverWorld();
+  set.setSharedPluginData('ds_loop', 'request', JSON.stringify(record('Close button on the right.')));
+  w.page.selection = [moodboard];
+  const p = openPlugin(w);
+  await p.send({ type: 'ready' });
+  assert.equal(selectionOf(p.posted)?.kind, 'not-component');
+  await p.select(set);
+  assert.equal((selectionOf(p.posted)?.request as { text: string }).text, 'Close button on the right.');
+});
+
+test('a v2 on the page: the draft message carries layout rules read from its auto layout', async () => {
+  // Root (vertical, hug, one child) has nothing notable, so it is left out.
+  const { w, set } = popoverWorld();
+  const v2 = add(w, node('1310:42', 'COMPONENT_SET', 'Popover · v2', w.page));
+  const variant = Object.assign(add(w, node('1310:43', 'COMPONENT', 'Side=Bottom', v2)), {
+    layoutMode: 'VERTICAL', layoutSizingHorizontal: 'HUG', layoutSizingVertical: 'HUG',
+  });
+  const header = Object.assign(add(w, node('1310:44', 'FRAME', 'Header', variant)), {
+    layoutMode: 'HORIZONTAL', layoutSizingHorizontal: 'HUG', layoutSizingVertical: 'HUG', itemSpacing: 8,
+    paddingTop: 4, paddingBottom: 4, paddingLeft: 16, paddingRight: 16,
+  });
+  Object.assign(add(w, node('1310:45', 'TEXT', 'Title', header)), { textAutoResize: 'WIDTH_AND_HEIGHT' });
+  add(w, node('1310:46', 'INSTANCE', 'Close', header));
+  v2.setSharedPluginData('ds_loop', 'draft', JSON.stringify({ v: 1, sourceNodeId: '204:118', sourceName: 'Popover', type: 'Popover', base: 'shadcn-baseui', baseVersion: '', builtFrom: [], createdAt: '2026-03-03T09:00:00.000Z' }));
+  v2.setSharedPluginData('ds_loop', 'mapping', JSON.stringify({ v: 1, rows: [] }));
+  w.page.selection = [set];
+  const p = openPlugin(w);
+  await p.send({ type: 'ready' });
+  const draft = [...p.posted].reverse().find((m) => m.type === 'draft');
+  assert.deepEqual(JSON.parse(JSON.stringify(draft?.layout)), [
+    '- Header: horizontal, hug width, hug height, no wrap, gap 8, padding 4 16 — Title and Close stay on one line',
+    '- Header/Title: text, one line, grows in width (no wrap)',
+  ]);  assert.deepEqual(JSON.parse(JSON.stringify(draft?.v2Summary)), { shape: 'set', variantCount: 1, properties: [] });
+});

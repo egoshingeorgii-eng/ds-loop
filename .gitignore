@@ -1,0 +1,26 @@
+node_modules/
+.DS_Store
+.claude/
+*.log
+.env*
+.cache/
+
+# Project notes for the skill (see skill/local.example.md); never committed
+skill/local.md
+
+# Local agent and run output — never committed
+.scratch/
+skill/test-run/
+.mcp.json
+tmp/
+coverage/
+*.tgz
+
+# Secrets
+.npmrc
+*.pem
+*.key
+*.p12
+
+# Private denylist for tools/check-leaks.mjs (its words would leak themselves)
+.leak-denylist
