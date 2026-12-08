@@ -18,6 +18,7 @@ import { execFileSync, execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fmtStates, statesStyled } from './states-styled.mjs';
 
 const t0 = Date.now();
 const GATHER_V = 7; // bump when the analysis changes: cached ours/census rebuild
@@ -721,6 +722,8 @@ async function main() {
     if (it.defaults.length) P(`  defaults: ${it.defaults.join(' ')}`);
     if (Object.keys(it.cvaVariants).length) P(`  variants: ${Object.entries(it.cvaVariants).map(([k, v]) => `${k}=${v.join('|')}`).join(' · ')}`);
     for (const [l, labels] of mergeGroups(it.groups.slice(0, 10), null, new Set())) P(`  ${labels}: ${l.length > 420 ? l.slice(0, 417) + '…' : l}`);
+    const stItem = fmtStates(statesStyled(it.groups.map((g) => g.classes)));
+    if (stItem) P(`  states styled: ${stItem}`);
   }
   for (const pk of base.packages) {
     if (pk.error) { P(`${pk.pkg}: ${pk.error}`); continue; }
@@ -759,6 +762,9 @@ async function main() {
     const un = f.unions.filter((u) => u.split('|').length > 2);
     if (un.length) P(`  unions: ${un.slice(0, 4).join(' · ')}`);
     for (const [l, labels] of mergeGroups(f.groups.slice(0, 24), tok, miss)) P(`  ${labels}: ${l}`);
+    // the states record's Code column (CONTRACT §3a): which states these classes style
+    const stOurs = fmtStates(statesStyled(f.groups.map((g) => g.classes)));
+    P(`  states styled: ${stOurs || 'none (no hover/focus/disabled/aria/data classes)'}`);
   }
   if (tok && miss.size) P(`  not in token cache: ${[...miss].join(' ')} → add via H.tokens(filter) in the one read`);
   P('');
@@ -792,7 +798,7 @@ async function main() {
     const from = c.search(/^## 2\. /m), to = c.search(/^## 4\. /m);
     if (from >= 0 && to > from) {
       fs.writeFileSync(path.join(CACHE, 'contract-3.md'), `<!-- cut from ${rel(contractPath)} §2–§3 by gather.mjs; do not edit -->\n` + c.slice(from, to));
-      lines.splice(lines.findIndex((l) => l.startsWith('## Raw')), 0, `contract: ${rel(CACHE)}/contract-3.md (CONTRACT §2 type + §3 draft/board/mapping, fresh)`, '');
+      lines.splice(lines.findIndex((l) => l.startsWith('## Raw')), 0, `contract: ${rel(CACHE)}/contract-3.md (CONTRACT §2 type + §3 draft/board/mapping + §3a states, fresh)`, '');
     }
   }
   const out = lines.join('\n');

@@ -18,7 +18,7 @@ file for its header:
 Both halves:
 
 - Shared data is fixed in [`../CONTRACT.md`](../CONTRACT.md): §1 `profile`,
-  §1a `helpers`, §3 `draft` / `mapping` / `board`, §4a `request`. Read the
+  §1a `helpers`, §3 `draft` / `mapping` / `board`, §3a `states`, §4a `request`. Read the
   section you write before writing it.
 - You run in the product repo (usually a monorepo) — that is where
   "ours" lives: the current component, its usages, hand-made copies.

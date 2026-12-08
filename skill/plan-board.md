@@ -6,7 +6,7 @@ line points at a node (the source, the v2, a reference), make the phrase a
 hyperlink to it (`setRangeHyperlink(start, end, { type: 'NODE', value: id })`)
 instead of naming it by id.
 
-## Content — five cards, in this order
+## Content — six cards, in this order
 
 1. **Header** — title `<sourceName> · v2 — plan`; one line: "Structure:
    <base label> <version> · Look: <repo component path | your component> ·
@@ -26,12 +26,22 @@ instead of naming it by id.
    source, with where it came from), *Kept and marked* (extensions, content
    types and styling rows). Nothing is left out, so there is no "left out"
    group. Each line: "**what** — why".
-4. **Questions** — only genuine forks: product meaning, or the designer's
+4. **States** — `H.statesCard(states)` draws it from the `states` record
+   (CONTRACT §3a, `plan.md` step 5a); never retyped by hand. One muted line
+   says what the Code column describes (the current component's path, or
+   "checked on commit X" after a code run), then a table **State · Figma ·
+   Code · Storybook** grouped *States* / *Content* / *Keyboard*: each state
+   with its source (`hover · repo`), the Figma cell as the property value or
+   layer that draws it (`State = Hover`), `n/a` for keys, **gap** with its
+   question number; then the card's own questions (`Q1 …`) — gaps the
+   product's conventions could not settle. The code run refreshes only this
+   card (`H.board({ node, keep: true, cards: [H.statesCard(states)] })`).
+5. **Questions** — only genuine forks: product meaning, or the designer's
    inputs contradicting each other. Numbered, each answerable in one word or
    a choice, your recommended answer after the arrow ("1. 'Keep my spacing'
    says 12 px, the moodboard reference looks like 16: 12 or 16? → 16"). None →
    "No open questions."
-5. **What's in the code** — from `code-census.md`: one line with usage counts
+6. **What's in the code** — from `code-census.md`: one line with usage counts
    per app; the base the component is on today; overrides and hand-made ones
    that matter, each with what it means for the v2. Practices checked:
    the repo's own UI guidelines (if it has any), WAI-ARIA APG (name the APG rule you relied on, e.g.
@@ -50,8 +60,9 @@ this layout; pass content only:
 - line strings: `**bold**` → a range in the bold text style (both ranges
   keep a style, so readback passes), `[label](#node-id)` → node hyperlink,
   a leading `~` → secondary colour; `{ row: [label, text] }` → label left,
-  text right; `{ instances, caption }` → a row of instances (the header's
-  "Show arrow on" examples);
+  text right; `{ cols: [...], widths, head }` → a table row, fixed cells and
+  the last one FILL (the States card); `{ instances, caption }` → a row of
+  instances (the header's "Show arrow on" examples);
 - colours `slate-700` body, `slate-900` titles, `slate-500` secondary;
   styles default to `Text/…` — another file passes `styles` / `colors`
   from its token cache.
@@ -60,3 +71,5 @@ this layout; pass content only:
 
 The board is found by `draft.boardNodeId` (or by `board.draftNodeId`). On a
 rebuild, keep the frame and its id, replace its children, update `board`.
+To refresh one card (the code run's States card), `keep: true`: the card with
+that title is refilled in place, the others stay.

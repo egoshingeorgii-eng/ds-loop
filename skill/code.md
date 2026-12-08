@@ -4,7 +4,8 @@ Write the v2 as code on the project's base, a Storybook page that points at
 the v2 in Figma with an "In context" section of five real places, and put
 Figma and Storybook side by side. **The v2 in Figma is the spec**: layers,
 properties, variables, auto layout, and the mapping on it. Figma is
-read-only in this half.
+read-only in this half, with one exception: the v2's `states` record and the
+board's **States** card, which step 5a fills from what was written.
 
 Load the repo's own frontend skill or agent docs, if it has any, before
 writing code; they win on repo conventions, this file wins on how the v2
@@ -73,7 +74,9 @@ The prompt (CONTRACT §5 "Prompt: code"):
 `components.json`, but it is an app, not the library); say which.
 
 One read-only `use_figma` (prelude first) returns: `profile`; the v2's
-`draft` and `mapping`; the source's `request`; `H.readback(draftId)`;
+`draft`, `mapping` and `states` (CONTRACT §3a; `null` on a v2 planned before
+it existed — then step 5a builds the list from the v2 and `apg-checks.md`);
+the source's `request`; `H.readback(draftId)`;
 `H.readCompact(v2)` (the spec: one variant per VARIANT value, auto layout,
 bound variable **names**, text and effect styles, property references); the
 board's texts (`board.findAll(n => n.type === 'TEXT').map(t => t.characters)`).
@@ -248,6 +251,15 @@ parallel prop.
 **Behaviour — APG.** [`apg-checks.md`](apg-checks.md) for the type. Fix gaps
 that don't change the design; otherwise a report line.
 
+**States — the checklist.** Every `states` row is a requirement: a state
+with `figma: ok` gets its classes on the base's data attribute
+(`data-[disabled]:`, `aria-invalid:`, `focus-visible:` as the repo's shared
+focus style), a `content` row gets its markup (`truncate`, an empty-list
+message), a `keyboard` row comes from the base part (never re-implemented).
+A `gap` whose question was answered (board, "What I want", chat) follows the
+answer; an unanswered one → ask (step 1), or write the recommended answer and
+say so in the report.
+
 **Callers of the old component — say, don't migrate.** Write the difference
 (`TooltipContent` → `TooltipV2Content`; `delayDuration` → `delay`; `asChild`
 → `render`; `sideOffset` 0 → <new>). Leave callers and the old file alone
@@ -286,6 +298,26 @@ Overlays (tooltip, popover, menu) render **open** in every story (controlled
 Done when every variant and extension is on a page, the page links to the
 v2, and five places (or all there are) are in context with app, file and
 count in their hints.
+
+## 5a. States — fill the Code and Storybook columns
+
+From what you wrote, not from the plan: for each `states` row, `code` = `ok`
+with the class, data attribute or base part that does it (`ref`
+"aria-invalid:border-destructive", "Select.Root (base)"), or `gap` (+ `ref`
+why); `storybook` = `ok` with the block that shows it (`ref` "Skeleton ·
+State", "Examples · 3 · Long text"), or `gap` / `n/a` (`n/a` for keys no
+story drives). A state you added (the base has it, the plan missed it) → a
+new row with its `source` and `ref`; never drop a row. `codeFrom` =
+`repo:<the new file>`.
+
+`verified` = `{ commit, at }`: `commit` is `git rev-parse --short HEAD`
+**after** the component is committed on its branch (step 2); not committed
+yet → write the record without `verified` now, and add `verified` in the
+same way right after the commit the designer OKs. One `use_figma` (prelude
+first): `H.set(v2, 'states', record)`, then refresh only the board's card —
+`H.board({ node: board, keep: true, cards: [H.statesCard(record)] })` — then
+`H.readback(v2Id)` must stay `ok` with `states` a number. No other Figma
+change. Report line: "States: N rows — X in code, Y on Storybook, gaps: …".
 
 ## 6. Screenshots — Figma and Storybook side by side
 

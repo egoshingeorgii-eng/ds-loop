@@ -1,6 +1,7 @@
 // ds-loop read-back check (CONTRACT §3). Built into the helpers as H.readback(id)
 // (tools/build-helpers.mjs) — use that. Standalone fallback: paste into a read-only
-// use_figma call with DRAFT_ID set. Returns { ok, errors, rows, board }.
+// use_figma call with DRAFT_ID set. Returns { ok, errors, rows, board, states }
+// (`states`: the states record's row count, null when the v2 has none — CONTRACT §3a).
 const DRAFT_ID = '0:0';
 
 const node = await figma.getNodeByIdAsync(DRAFT_ID);
@@ -61,6 +62,31 @@ const props = owner
       .map(([k, d]) => [k.replace(/#[^#]*$/, ''), d]))
   : {};
 
+// A layer path (from the variant root) must exist in every variant the optional
+// `variants` scope matches ({ "<VARIANT property>": ["<value>", …] }) — mapping rows and
+// states cells alike.
+const layerErrors = (id, path, only) => {
+  const out = [];
+  const okShape = only === undefined || (typeof only === 'object' && only !== null && !Array.isArray(only));
+  if (!okShape) return [`${id}: figma.variants is not an object`];
+  if (only) for (const [p, vals] of Object.entries(only)) {
+    const d = props[p];
+    if (!d || d.type !== 'VARIANT') out.push(`${id}: figma.variants: no VARIANT property "${p}"`);
+    else for (const val of vals || []) if (!(d.variantOptions || []).includes(val)) out.push(`${id}: figma.variants: "${val}" is not a value of ${p}`);
+  }
+  const scoped = only
+    ? variants.filter((v) => Object.entries(only).every(([p, vals]) => (vals || []).includes((v.variantProperties || {})[p])))
+    : variants;
+  if (only && scoped.length === 0) out.push(`${id}: figma.variants matches no variant`);
+  for (const v of scoped) {
+    let cur = v;
+    for (const seg of String(path).split('/'))
+      cur = cur && 'children' in cur ? cur.children.find((c) => c.name === seg) : null;
+    if (!cur) out.push(`${id}: "${path}" not found in ${v.name}`);
+  }
+  return out;
+};
+
 const ids = new Set();
 for (const r of mapping.rows || []) {
   if (ids.has(r.id)) errors.push(`duplicate row id ${r.id}`);
@@ -71,25 +97,7 @@ for (const r of mapping.rows || []) {
   if (!['base', 'extension', 'styling'].includes(r.source)) errors.push(`${r.id}: source "${r.source}"`);
   if (r.note !== undefined && typeof r.note !== 'string') errors.push(`${r.id}: note`);
   if (r.figma?.kind === 'layer') {
-    // figma.variants (optional): only variants whose values match every listed property.
-    const only = r.figma.variants;
-    const okShape = only === undefined || (typeof only === 'object' && only !== null && !Array.isArray(only));
-    if (!okShape) errors.push(`${r.id}: figma.variants is not an object`);
-    else if (only) for (const [p, vals] of Object.entries(only)) {
-      const d = props[p];
-      if (!d || d.type !== 'VARIANT') errors.push(`${r.id}: figma.variants: no VARIANT property "${p}"`);
-      else for (const val of vals || []) if (!(d.variantOptions || []).includes(val)) errors.push(`${r.id}: figma.variants: "${val}" is not a value of ${p}`);
-    }
-    const scoped = okShape && only
-      ? variants.filter((v) => Object.entries(only).every(([p, vals]) => (vals || []).includes((v.variantProperties || {})[p])))
-      : variants;
-    if (okShape && only && scoped.length === 0) errors.push(`${r.id}: figma.variants matches no variant`);
-    for (const v of scoped) {
-      let cur = v;
-      for (const seg of r.figma.path.split('/'))
-        cur = cur && 'children' in cur ? cur.children.find((c) => c.name === seg) : null;
-      if (!cur) errors.push(`${r.id}: "${r.figma.path}" not found in ${v.name}`);
-    }
+    errors.push(...layerErrors(r.id, r.figma.path, r.figma.variants));
   } else if (r.figma?.kind === 'property') {
     const d = props[r.figma.name];
     if (!d) errors.push(`${r.id}: no property "${r.figma.name}"`);
@@ -97,4 +105,66 @@ for (const r of mapping.rows || []) {
       if (!(d.variantOptions || []).includes(val)) errors.push(`${r.id}: "${val}" is not a value of ${r.figma.name}`);
   } else errors.push(`${r.id}: figma.kind`);
 }
-return { ok: errors.length === 0, errors, rows: ids.size, board };
+// States record (CONTRACT §3a, optional): one row per state with where it exists.
+let states = null;
+const statesRaw = node.getSharedPluginData('ds_loop', 'states');
+if (statesRaw) {
+  const st = parse(node, 'states');
+  if (st) {
+    if (st.v !== 1) errors.push('states.v is not 1');
+    if (!Array.isArray(st.rows)) errors.push('states.rows is not a list');
+    if (st.codeFrom !== undefined && typeof st.codeFrom !== 'string') errors.push('states.codeFrom');
+    const qs = new Set();
+    for (const q of Array.isArray(st.questions) ? st.questions : []) {
+      if (!q || !q.id) { errors.push('states question without id'); continue; }
+      if (qs.has(q.id)) errors.push(`states: duplicate question id ${q.id}`);
+      qs.add(q.id);
+      if (!q.text || typeof q.text !== 'string') errors.push(`states ${q.id}: text`);
+    }
+    if (st.questions !== undefined && !Array.isArray(st.questions)) errors.push('states.questions is not a list');
+    const sids = new Set();
+    const STATUS = ['ok', 'gap', 'n/a'];
+    const cell = (id, col, c, required) => {
+      if (c === undefined) { if (required) errors.push(`states ${id}: ${col} missing`); return; }
+      if (!c || !STATUS.includes(c.status)) { errors.push(`states ${id}: ${col}.status "${c && c.status}"`); return; }
+      if (c.ref !== undefined && typeof c.ref !== 'string') errors.push(`states ${id}: ${col}.ref`);
+      if (c.q !== undefined && !qs.has(c.q)) errors.push(`states ${id}: ${col}.q "${c.q}" is not a question`);
+      if (col !== 'figma' || c.status !== 'ok') return;
+      // Figma: ok names what draws it — a property (and its value), or a layer.
+      if (c.property !== undefined) {
+        const d = props[c.property];
+        if (!d) errors.push(`states ${id}: no property "${c.property}"`);
+        else if (d.type === 'VARIANT') {
+          if (c.value === undefined) errors.push(`states ${id}: ${c.property} is a VARIANT — name the value`);
+          else if (!(d.variantOptions || []).includes(c.value)) errors.push(`states ${id}: "${c.value}" is not a value of ${c.property}`);
+        } else if (c.value !== undefined && d.type === 'BOOLEAN' && typeof c.value !== 'boolean') errors.push(`states ${id}: ${c.property} is a BOOLEAN — value true/false`);
+      } else if (c.layer !== undefined) errors.push(...layerErrors(`states ${id}`, c.layer, c.variants));
+      else errors.push(`states ${id}: figma ok without property or layer`);
+    };
+    const verified = st.verified;
+    if (verified !== undefined) {
+      if (!verified || !/^[0-9a-f]{7,40}$/.test(verified.commit || '')) errors.push('states.verified.commit is not a commit sha');
+      if (!verified || Number.isNaN(Date.parse(verified.at))) errors.push('states.verified.at is not a date');
+    }
+    for (const r of Array.isArray(st.rows) ? st.rows : []) {
+      const id = r && r.id;
+      if (!id) { errors.push('states row without id'); continue; }
+      if (sids.has(id)) errors.push(`states: duplicate row id ${id}`);
+      sids.add(id);
+      if (!r.state || typeof r.state !== 'string') errors.push(`states ${id}: state`);
+      if (!['state', 'content', 'keyboard'].includes(r.kind)) errors.push(`states ${id}: kind "${r.kind}"`);
+      // No invented states: every row says where it comes from, with the evidence.
+      if (!['base', 'apg', 'figma', 'repo'].includes(r.source)) errors.push(`states ${id}: source "${r.source}"`);
+      if (!r.ref || typeof r.ref !== 'string') errors.push(`states ${id}: ref (the evidence for the row) missing`);
+      cell(id, 'figma', r.figma, true);
+      // After a code run (verified) every row has its Code and Storybook cells.
+      cell(id, 'code', r.code, verified !== undefined);
+      cell(id, 'storybook', r.storybook, verified !== undefined);
+    }
+    for (const q of Array.isArray(st.questions) ? st.questions : [])
+      for (const rid of q.rows || []) if (!sids.has(rid)) errors.push(`states ${q.id}: row "${rid}" not found`);
+    states = sids.size;
+  }
+}
+
+return { ok: errors.length === 0, errors, rows: ids.size, board, states };

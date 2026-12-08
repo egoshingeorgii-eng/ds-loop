@@ -27,7 +27,7 @@ const src = esbuild.transformSync(`var __dsl = function (figma) {\n${body.replac
 // Syntax check and a dry call (nothing touches figma until a helper runs).
 const H = new Function(src + ';return __dsl')()({});
 if (H.version !== version) throw new Error('version not set');
-for (const k of ['frame', 'text', 'arrow', 'variantSet', 'cloneVariant', 'wire', 'retire', 'place', 'readCompact', 'board', 'readback', 'tint', 'loadFonts', 'setText', 'placeIn'])
+for (const k of ['frame', 'text', 'arrow', 'variantSet', 'cloneVariant', 'wire', 'retire', 'place', 'readCompact', 'board', 'readback', 'tint', 'loadFonts', 'setText', 'placeIn', 'statesCard'])
   if (typeof H[k] !== 'function') throw new Error(`helper ${k} missing`);
 
 // Integrity check (CONTRACT §1a). The prelude hashes the stored src and runs it only when the

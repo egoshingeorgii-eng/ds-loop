@@ -20,6 +20,7 @@ namespace: "ds_loop"
 | `draft`    | the v2 node                                  | agent                         | plugin         |
 | `mapping`  | the v2 node                                  | agent                         | plugin         |
 | `board`    | the plan board frame                         | agent                         | plugin         |
+| `states`   | the v2 node                                  | agent (plan; the code run fills Code / Storybook) | plugin (may read) |
 | `answers`  | the designer's component set (or component) | plugin                        | agent (via prompt) — **dropped from the flow** (§4) |
 
 ### Changes on 2026-11-21 (still `v: 1`, nothing breaks)
@@ -272,6 +273,85 @@ zooms to it. The board's content is for people; the plugin does not parse it.
     component; no new part, the code changes classes. Usually `code.kind: css`.
 - `note` (optional, short): where an extension goes, or for `styling` the
   design value and the code value side by side.
+
+---
+
+## 3a. States — the v2 node · `states`
+
+Added 2026-12-08 (still `v: 1`; optional — a v2 built before has none, readers
+treat that as "not listed yet"). One list of every state the component should
+have and where each one exists, so a gap is a row, not a sentence. The plan
+run writes it with `draft` and `mapping` and draws the board's **States**
+card from it; the code run fills the Code and Storybook cells from what it
+wrote and adds `verified`.
+
+```jsonc
+{
+  "v": 1,
+  "codeFrom": "repo:packages/ui/src/components/select.tsx", // what the Code column describes: plan run —
+                                     // the product's current component ("" = none); code run — the file it wrote
+  "rows": [
+    {
+      "id": "s1",                    // stable within the record (s1…), kept on an update
+      "state": "hover",              // short, lower case: default, hover, focus-visible, open, disabled,
+                                     // invalid, with value, empty list, long text, Esc closes, arrows move…
+      "kind": "state",               // "state" | "content" | "keyboard"
+      "source": "repo",              // where the row comes from — no invented states:
+                                     // "base" | "apg" | "figma" | "repo"
+      "ref": "hover:bg-accent on SelectTrigger", // the evidence: base part / prop, APG rule, Figma property, class
+      "figma": { "status": "ok", "property": "State", "value": "Hover" },
+      "code":  { "status": "ok", "ref": "hover:bg-accent" }
+    },
+    {
+      "id": "s2", "state": "invalid", "kind": "state", "source": "base", "ref": "Field.Root invalid",
+      "figma": { "status": "gap", "q": "q1" },
+      "code":  { "status": "gap" }
+    },
+    {
+      "id": "s3", "state": "long text", "kind": "content", "source": "repo", "ref": "truncate on SelectValue",
+      "figma": { "status": "ok", "layer": "Trigger/Value", "ref": "one line, truncates" },
+      "code":  { "status": "ok", "ref": "truncate" }
+    },
+    {
+      "id": "s4", "state": "typeahead", "kind": "keyboard", "source": "apg", "ref": "APG listbox: type-ahead",
+      "figma": { "status": "n/a", "ref": "behaviour" },
+      "code":  { "status": "ok", "ref": "Select.Root (base)" },
+      "storybook": { "status": "ok", "ref": "Examples · 4 · Keyboard" } // code run only
+    }
+  ],
+  "questions": [                     // gaps the product's own conventions cannot settle
+    { "id": "q1", "rows": ["s2"], "text": "Invalid: red border only, or border and a message below? → border and message" }
+  ],
+  "verified": { "commit": "a1b2c3d", "at": "2026-12-08T12:00:00.000Z" } // code run only
+}
+```
+
+- `kind`: `state` — what the component is in (default, hover, focus-visible,
+  active, open, disabled, invalid, read-only, selected…); `content` — what it
+  holds (with value, placeholder, empty list, long text, loading); `keyboard`
+  — keys and focus moves from the APG pattern.
+- `source` + `ref` are required: `base` — a part, prop or data attribute of
+  the base at the lockfile version (`Select.Root disabled`); `apg` — a line of
+  the type's APG pattern (`skill/apg-checks.md`); `figma` — a variant value or
+  property of the designer's component or the v2; `repo` — the product's
+  current component (a state its classes style, a prop callers pass).
+- Cells — `figma` (required), `code`, `storybook` (absent = not checked
+  yet): `status` `ok` · `gap` (should exist, does not) · `n/a` (does not
+  apply, e.g. keys in Figma); optional `ref` (short text) and `q` (a
+  question id, on a gap).
+- `figma` with `ok` names what draws it: `property` (+ `value` — required for
+  a VARIANT property, `true` / `false` for a BOOLEAN) or `layer` (a path from
+  the variant root, as in `mapping`, with optional `variants` scoping it the
+  same way). The read-back checks that the property, value or layer exists on
+  the v2.
+- `code`: in a plan run, from the component in `codeFrom` (the states its
+  classes style — gather's "states styled" line — and its props); in a code
+  run, from the file written. `storybook`: the story (`ref` = page · block).
+- `questions`: short, answerable in a word or a choice, the recommended
+  answer after the arrow; `rows` = the rows it settles. A gap the product's
+  conventions settle is not a question — it is drawn (or written) that way.
+- `verified` (code run): the commit the Code and Storybook cells were checked
+  on, and when. With `verified`, every row has `code` and `storybook`.
 
 ---
 
