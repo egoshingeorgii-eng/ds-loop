@@ -1,8 +1,8 @@
 # Plan — `[ds-loop v1 · plan]` (and the old `· draft`)
 
 Rebuild the designer's component as `<sourceName> · v2` next to it, write
-`draft` + `mapping` on it, and put a plan board beside it. Data shapes:
-CONTRACT §3 (`draft`, `mapping`, `board`) and §4a (`request`).
+`draft` + `mapping` + `states` on it, and put a plan board beside it. Data shapes:
+CONTRACT §3 (`draft`, `mapping`, `board`), §3a (`states`) and §4a (`request`).
 
 **Prompt says `The designer's component: none — a new <type> from the base`**
 → the same steps with the changes in [New from the base](#new-from-the-base-no-source).
@@ -58,7 +58,7 @@ when its hash matches):
 
 <!-- prelude -->
 ```js
-const d=JSON.parse(figma.root.getSharedPluginData('ds_loop','helpers')||'{}');if(d.version!=='hb92e1f')return{needInstall:d.version||null};const s=d.src||'';let h=2166136261;for(let i=0;i<s.length;i++)h=Math.imul(h^s.charCodeAt(i),16777619);if(h>>>0!==4166822927)return{needInstall:d.version,tampered:true};const H=new Function(s+';return __dsl')()(figma);
+const d=JSON.parse(figma.root.getSharedPluginData('ds_loop','helpers')||'{}');if(d.version!=='h978aee')return{needInstall:d.version||null};const s=d.src||'';let h=2166136261;for(let i=0;i<s.length;i++)h=Math.imul(h^s.charCodeAt(i),16777619);if(h>>>0!==4225982541)return{needInstall:d.version,tampered:true};const H=new Function(s+';return __dsl')()(figma);
 ```
 
 The first call of a run is a read that starts with the prelude. It returns
@@ -96,14 +96,15 @@ Reference (all async unless marked; names are tokens, see Caches):
 | `H.retire(oldVariants, props => newVariant)` | loads all pages, swaps every instance of each old variant to the picked one (else the default), removes the old; `{ swapped, removed }` |
 | `H.place(source, { w, h, ignore })` (sync) | free rectangle in the source's section per step 6, grows the section when needed; `{ x, y, how, grew }` or `{ ok:false, hits }` |
 | `H.placeIn(container, { w, h, ignore })` (sync) | new from the base: a free rectangle on a page (right of its content, top-aligned; empty page → 0,0) or in a section / frame (empty → at the 80 margin; else below its lowest child), growing the section down when needed; container coordinates; `{ x, y, how, grew }` or `{ ok:false, hits }` |
-| `H.board({ name, node, parent, x, y, width, cards })` | builds or refills the plan board (`plan-board.md` layout; `node` = the existing board to refill, its id kept). `cards: [{ title: 'Toast · v2 plan', lines: [...] }, …]` — the first card's title is the board heading. A line is one of: a string (`**bold**`, `[label](#7697:45)` link, `~` prefix = muted); `{ row: ['Label', 'text with **bold**'] }` (label column 200 px); `{ instances: [InstanceNode, …], caption: 'Show arrow on' }` (a row of instances you created with `variant.createInstance()`, moved into the card, caption muted below). Returns `{ id, w, h, cards, lines }` |
+| `H.board({ name, node, parent, x, y, width, cards, keep })` | builds or refills the plan board (`plan-board.md` layout; `node` = the existing board to refill, its id kept; `keep: true` with `node` refills only the cards passed, matched by title, the others untouched). `cards: [{ title: 'Toast · v2 plan', lines: [...] }, …]` — the first card's title is the board heading. A line is one of: a string (`**bold**`, `[label](#7697:45)` link, `~` prefix = muted); `{ row: ['Label', 'text with **bold**'] }` (label column 200 px); `{ cols: ['a', '~b', 'c'], widths: [160, 240], head }` (a table row: fixed cells, the last FILL; `~` mutes a cell); `{ instances: [InstanceNode, …], caption: 'Show arrow on' }` (a row of instances you created with `variant.createInstance()`, moved into the card, caption muted below). Returns `{ id, w, h, cards, lines }` |
+| `H.statesCard(states)` (sync) | the board's **States** card (`{ title: 'States', lines }`) from the `states` record (CONTRACT §3a): State · Figma · Code · Storybook, grouped state / content / keyboard, gaps bold with their question number, the questions below. Pass it in `H.board`'s `cards` |
 | `H.readCompact(node, { depth, text, instances })` | compact tree (keys below); for a set: props, variant names, one variant per VARIANT value **plus every variant whose name does not parse** (listed in `odd`: `Legacy` next to `State=Success`), repeated subtrees as `{ n, same }` |
 | `H.tint(node, token, { fills, strokes })` | recolour a cloned icon: every visible SOLID stroke/fill of its vector-like layers bound to the token; weights, align and their bindings stay; frame backgrounds untouched; returns the count |
 | `H.loadFonts(text)`, `H.setText(text, chars)` | load every font a text uses (mixed runs included), then set its characters — use instead of `loadFontAsync(t.fontName)`, which throws on `figma.mixed` |
 | `H.ctx(node)` (sync) | the node's section, its siblings and the page's top-level nodes as `[name, type, x, y, w, h, id]` |
 | `H.tokens(filter)` | the file's variable / text style / effect style names (for the token cache) |
 | `H.get/set/patch(node, key, obj)` (sync) | `ds_loop` shared plugin data as JSON |
-| `H.readback(id)` | the CONTRACT §3 check (`readback.js`); `{ ok, errors, rows, board }` |
+| `H.readback(id)` | the CONTRACT §3 / §3a check (`readback.js`); `{ ok, errors, rows, board, states }` — `states` = the states record's row count, `null` when the v2 has none |
 | `H.cyrillic(nodes)` (sync) | texts with Cyrillic (Figma text is English) |
 | `H.find(root, 'Content/Text')`, `H.vname({…})`, `H.vprops(name)` (sync) | paths and variant names |
 
@@ -174,8 +175,11 @@ and `cdn.jsdelivr.net`; in auto mode pass those three as the call's
   (`TOAST_WIDTH=356`) and the stylesheet's look rules. 404s are listed.
 - **Ours**: path, sha, what it is built on (⚠ when that is not the profile's
   base), exports, parts, slots, defaults, unions, and every class group with
-  `class→number [token]` (app `--radius` and CSS variables resolved), then the
-  classes missing from the token cache.
+  `class→number [token]` (app `--radius` and CSS variables resolved), a
+  `states styled:` line (hover, focus-visible, `aria-invalid`, `data-[disabled]`…
+  with counts, and long-text classes such as `truncate` — the states record's
+  Code column), then the classes missing from the token cache. The shadcn
+  item gets the same `states styled:` line under Base.
 - **Census**: importers of the components package per app; the main part's
   sites per app, props, values, className overrides, what sits inside
   (shortcut, list, icon, link/button), top files; other exports' counts;
@@ -343,6 +347,54 @@ Done when every designer variant has a v2 variant, every v2 layer and
 property traces to a base part/prop, a repo value, a marked extra or content,
 and every choice is a decision (or one of the few questions).
 
+### 5a. States — the list (CONTRACT §3a)
+
+One list of every state the component should have, decided with the v2, so
+gaps become rows and short questions instead of prose. **No invented
+states**: a row exists only when one of these says so, and it names it in
+`source` + `ref`:
+
+- **base** — the digest's parts and props: `disabled`, `open`, `readOnly`,
+  `required`, an `invalid` on the base's field part, `value` /
+  `placeholder`, the list part (→ `empty list`), and the shadcn item's
+  `states styled:` line;
+- **apg** — the type's row in [`apg-checks.md`](apg-checks.md): its keys
+  (`Esc closes`, `arrows move`, `typeahead`, `Enter selects`, focus moves
+  in / returns) as `kind: keyboard`, plus the lines every type has:
+  `focus-visible` and `disabled`;
+- **figma** — the source's and the v2's VARIANT values and BOOLEANs that are
+  states (`State = Hover`, `Disabled`, `Content = Empty`), from `readCompact`;
+- **repo** — ours' `states styled:` line (a state its classes style) and the
+  census's values (`disabled` passed at 40 sites), and its long-text classes
+  (`truncate` → `long text`).
+
+The same state from two sources is one row (the source that defines it:
+base > apg > repo > figma). Typical rows: `default`, `hover`,
+`focus-visible`, `active`, `open`, `disabled`, `invalid`, `with value`,
+`placeholder`, `empty list`, `long text`, then the keys.
+
+Cells:
+- **Figma** (the v2 after step 7): `ok` + the `property` / `value` or the
+  `layer` that draws it; `n/a` for keys and behaviour (`ref` "behaviour")
+  and for a part the v2 does not draw (a tooltip's trigger: `ref` "trigger
+  not drawn").
+  A state the repo already styles and that changes the picture is **drawn**:
+  a `State` VARIANT (base words, Title Case: Default / Hover / Focus /
+  Disabled / Invalid) on the default type only, sparse as in step 5 (≤ ~30
+  variants in all) — record it under Decisions. `long text` is covered by the
+  layer whose layout wraps or truncates (`layer`, `ref` "wraps at max 320"),
+  checked by step 11's long-text instance.
+- **Code** — from ours (the digest's `states styled:` and props), `codeFrom`
+  = `repo:<ours path>`; no ours → `codeFrom: ""` and no `code` cells. Keys:
+  `ok` with `ref` "<part> (base)" when the base part implements the pattern.
+- **Storybook** — left out (the code run fills it).
+
+A gap the product's conventions settle (the repo's focus ring, its disabled
+opacity) is drawn that way, not asked. Only a gap whose look or meaning
+nothing in the repo or base decides becomes a question in `states.questions`
+(one line, recommended answer after the arrow), and its cell points at it
+(`q`). Keep the list short: ~8–16 rows.
+
 ### 6. Place (inside the build script)
 
 `H.place(source, { w: v2W + 80 + boardW, h, ignore: [v2Id, boardId] })` —
@@ -441,9 +493,12 @@ Per CONTRACT §3:
   variant (hide it with a BOOLEAN) unless the row has `figma.variants`.
   Property `name` without `#…`; `code.part` in the base's JSX spelling
   (`Tooltip.Popup`), `prop` with `on`.
+- `states` (step 5a, CONTRACT §3a): `H.set(v2, 'states', { v: 1, codeFrom,
+  rows, questions })` in the same script; ids `s1…` in list order, kept on
+  an update when `state` is unchanged. No `verified` — the code run adds it.
 
 Read back in the **next** call (read-only), together with step 11's checks:
-`H.readback(v2Id)` must return `ok: true`.
+`H.readback(v2Id)` must return `ok: true` and `states` a number (not `null`).
 
 ### 9. What's in the code (digest "Census")
 
@@ -462,13 +517,14 @@ finding is "covered" or a board line.
 
 Content per [`plan-board.md`](plan-board.md): Header, **Decisions made —
 change if you disagree** (each with a one-line why), What changed and why,
+**States** (`H.statesCard(states)` — the record from step 8, not retyped),
 Questions (few), What's in the code. One `H.board(…)` call — in the build
 script when the census is ready, else its own script. Then
 `H.set(board, 'board', …)` and `H.patch(v2, 'draft', { boardNodeId })`.
 
 ### 11. Check — one read, one picture
 
-One read-only call: `H.readback(v2Id)`, `H.cyrillic([v2, board])`, and — when
+One read-only call: `H.readback(v2Id)` (`ok`, and `states` not `null`), `H.cyrillic([v2, board])`, and — when
 the code has a `max-w-*` — a temporary instance with a long text: return its
 width (≤ max) and height (wrapped), then remove it. Then **one**
 `get_screenshot` of the section region holding the v2 and the board,
@@ -487,8 +543,9 @@ runs, else `.scratch/ds-loop/<type-kebab>/`.
 Short, in the designer's language: links to the v2 and the board
 (`https://www.figma.com/design/<fileKey>/?node-id=<id with ->`); the table,
 one line per row (`Content → Tooltip.Popup`); the decisions, one line each
-with the why, "change if you disagree"; questions, numbered; which caches
-were reused.
+with the why, "change if you disagree"; the states in one line (`12 states:
+9 in Figma, 2 gaps → Q1–Q2, 3 keys n/a`); questions, numbered (the States
+card's after the board's); which caches were reused.
 
 ## New from the base (no source)
 
@@ -518,7 +575,9 @@ with these changes:
 - **8.** On the component: `type` = `{ v: 1, type: "<Type>", how: "picked" }`
   (§2); `draft` with `sourceNodeId: ""`, `sourceName: ""`, `look: "repo"` or
   `"base"`; mapping rows have no `source: extension` (nothing of the
-  designer's). Board data: `board.sourceNodeId: ""`. `H.readback` knows this
+  designer's); `states` as usual (no `figma` source rows from a designer's
+  component — the v2's own `State` values still count). Board data:
+  `board.sourceNodeId: ""`. `H.readback` knows this
   form (empty source, `<Type>` name, `type` record required).
 - **10.** Board heading "What was built and why" instead of "What changed";
   no "designer's variants" lines.

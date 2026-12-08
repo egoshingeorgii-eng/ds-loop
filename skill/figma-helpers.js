@@ -579,29 +579,47 @@ H.tokens = async (filter) => {
 };
 
 // ---------- plan board ----------
-// board({ name, parent, x, y, node (existing board to refill), width: 960, styles: { title,
+// board({ name, parent, x, y, node (existing board to refill), keep, width: 960, styles: { title,
 //   cardTitle, body, bold }, colors: { text, title, muted, border }, cards: [{ title, lines:
 //   [ '**decision** — why, see [the v2](#123:456)' | { row: ['Label', 'text'] } |
+//   { cols: ['cell', '~muted cell', …], widths: [160, 240, 240], head } |
 //   { instances: [InstanceNode…], caption } ] }] })
 // Builds (or refills, keeping the frame and its id) the board per plan-board.md layout:
 // vertical 960, pad 32, gap 24, white, radius 16; cards pad 24, gap 12, radius 12, 1 px border.
 // Lines are markdown-lite: **bold** (bold text style range) and [label](#node-id) links.
+// keep: true (with node) refills only the cards passed, matched by title, in place; the other
+// cards stay as they are and a card not on the board yet is added at the end (the code run
+// refreshes the States card this way).
+// cols: a table row — fixed-width cells (widths, default 160/240/240), the last one FILL; a
+// leading ~ mutes a cell, head: true sets every cell in the bold style.
 H.board = async (o) => {
   const st = { title: 'Text/lg/semibold', cardTitle: 'Text/base/semibold', body: 'Text/sm/normal', bold: 'Text/sm/semibold', ...(o.styles || {}) };
   const col = { text: 'slate-700', title: 'slate-900', muted: 'slate-500', border: 'slate-200', bg: 'white', ...(o.colors || {}) };
   let b = o.node;
-  if (b) { for (const k of [...b.children]) k.remove(); }
-  else b = await H.frame({ name: o.name, dir: 'V', pad: 32, gap: 24, parent: o.parent, x: o.x, y: o.y });
-  b.name = o.name ?? b.name;
-  b.layoutMode = 'VERTICAL'; b.clipsContent = false;
-  await H.pad(b, 32); b.itemSpacing = 24;
-  await H.fill(b, col.bg); b.cornerRadius = 16;
-  b.resize(o.width ?? 960, b.height); b.layoutSizingHorizontal = 'FIXED'; b.layoutSizingVertical = 'HUG';
+  const keep = !!(b && o.keep);
+  if (b && !keep) { for (const k of [...b.children]) k.remove(); }
+  else if (!b) b = await H.frame({ name: o.name, dir: 'V', pad: 32, gap: 24, parent: o.parent, x: o.x, y: o.y });
+  if (!keep) {
+    b.name = o.name ?? b.name;
+    b.layoutMode = 'VERTICAL'; b.clipsContent = false;
+    await H.pad(b, 32); b.itemSpacing = 24;
+    await H.fill(b, col.bg); b.cornerRadius = 16;
+    b.resize(o.width ?? 960, b.height); b.layoutSizingHorizontal = 'FIXED'; b.layoutSizingVertical = 'HUG';
+  }
+  const cell = async (txt, parent, o2) => {
+    const muted = typeof txt === 'string' && txt.startsWith('~');
+    return H.text(muted ? txt.slice(1) : String(txt ?? ''), { md: true, bold: st.bold, style: o2.head ? st.bold : st.body, fill: o2.head ? col.title : muted ? col.muted : col.text, parent, resize: 'HEIGHT', ...(o2.fill ? { sizeH: 'FILL' } : {}) });
+  };
   let lines = 0;
-  for (const [i, c] of o.cards.entries()) {
-    const card = await H.frame({ name: c.title, dir: 'V', pad: 24, gap: 12, fill: col.bg, radius: 12, stroke: col.border, parent: b });
-    card.layoutSizingHorizontal = 'FILL';
-    await H.text(c.title, { name: 'Title', style: i === 0 ? st.title : st.cardTitle, fill: col.title, parent: card, resize: 'HEIGHT', sizeH: 'FILL' });
+  for (const c of o.cards) {
+    let card = keep ? b.children.find((k) => k.name === c.title && k.type === 'FRAME') : null;
+    if (card) { for (const k of [...card.children]) k.remove(); }
+    else {
+      card = await H.frame({ name: c.title, dir: 'V', pad: 24, gap: 12, fill: col.bg, radius: 12, stroke: col.border, parent: b });
+      card.layoutSizingHorizontal = 'FILL';
+    }
+    const first = b.children.indexOf(card) === 0;
+    await H.text(c.title, { name: 'Title', style: first ? st.title : st.cardTitle, fill: col.title, parent: card, resize: 'HEIGHT', sizeH: 'FILL' });
     for (const ln of c.lines || []) {
       if (ln && ln.instances) {
         const row = await H.frame({ name: 'Examples', dir: 'H', gap: 48, pad: [24, 0], cross: 'CENTER', parent: card });
@@ -617,12 +635,67 @@ H.board = async (o) => {
         await H.text(ln.row[1], { md: true, bold: st.bold, style: st.body, fill: col.text, parent: row, resize: 'HEIGHT', sizeH: 'FILL' });
         lines++; continue;
       }
+      if (ln && ln.cols) {
+        const row = await H.frame({ name: String(ln.cols[0]).replace(/^~|\*\*/g, '').slice(0, 40) || 'Row', dir: 'H', gap: 16, parent: card });
+        row.layoutSizingHorizontal = 'FILL';
+        const widths = ln.widths || [160, 240, 240];
+        for (const [i, txt] of ln.cols.entries()) {
+          const last = i === ln.cols.length - 1;
+          const t = await cell(txt, row, { head: ln.head, fill: last });
+          if (!last) { t.resize(widths[i] ?? 160, t.height); t.textAutoResize = 'HEIGHT'; }
+        }
+        lines++; continue;
+      }
       const muted = typeof ln === 'string' && ln.startsWith('~');
       await H.text(muted ? ln.slice(1) : ln, { md: true, bold: st.bold, style: st.body, fill: muted ? col.muted : col.text, parent: card, resize: 'HEIGHT', sizeH: 'FILL' });
       lines++;
     }
   }
   return { id: b.id, w: b.width, h: Math.round(b.height), cards: o.cards.length, lines };
+};
+
+// statesCard(states) (sync) — the plan board's "States" card from the states record
+// (CONTRACT §3a): pass it to H.board in cards (plan run), or with { node: board, keep: true }
+// to refresh only that card (code run). A table State · Figma · Code · Storybook grouped by
+// kind, then the record's questions.
+H.statesCard = (st) => {
+  const SRC = { base: 'base', apg: 'APG', figma: 'Figma', repo: 'repo' };
+  const qn = new Map((st.questions || []).map((q, i) => [q.id, i + 1]));
+  const figmaCell = (c) => {
+    if (!c) return '~—';
+    if (c.status === 'gap') return `**gap**${c.q && qn.has(c.q) ? ` → Q${qn.get(c.q)}` : ''}`;
+    if (c.status === 'n/a') return `~n/a${c.ref ? ` — ${c.ref}` : ''}`;
+    const what = c.property !== undefined
+      ? (c.value === undefined ? c.property : `${c.property} = ${c.value === true ? 'on' : c.value === false ? 'off' : c.value}`)
+      : c.layer !== undefined ? `layer ${c.layer}` : '';
+    return [what, c.ref].filter(Boolean).join(' — ');
+  };
+  const other = (c, none) => {
+    if (!c) return `~${none}`;
+    if (c.status === 'gap') return `**gap**${c.q && qn.has(c.q) ? ` → Q${qn.get(c.q)}` : ''}${c.ref ? ` — ${c.ref}` : ''}`;
+    if (c.status === 'n/a') return `~n/a${c.ref ? ` — ${c.ref}` : ''}`;
+    return c.ref || 'yes';
+  };
+  const v = st.verified;
+  const code = st.codeFrom ? st.codeFrom.replace(/^repo:/, '') : '';
+  const lines = [
+    v ? `~Code and Storybook checked on commit ${v.commit.slice(0, 9)}, ${String(v.at).slice(0, 10)}${code ? ` — ${code}` : ''}.`
+      : `~Code: ${code ? `the current component, ${code}` : 'no component in the repo yet'}. Storybook: filled by the code run.`,
+    { cols: ['State', 'Figma', 'Code', 'Storybook'], head: true },
+  ];
+  const GROUP = { state: 'States', content: 'Content', keyboard: 'Keyboard' };
+  for (const kind of ['state', 'content', 'keyboard']) {
+    const rows = (st.rows || []).filter((r) => r.kind === kind);
+    if (!rows.length) continue;
+    lines.push(`**${GROUP[kind]}**`);
+    for (const r of rows) lines.push({ cols: [`${r.state} · ${SRC[r.source] || r.source}`, figmaCell(r.figma), other(r.code, (code || v) ? '—' : 'no component'), other(r.storybook, v ? '—' : 'not yet')] });
+  }
+  const qs = st.questions || [];
+  if (qs.length) {
+    lines.push('**Questions**');
+    for (const [i, q] of qs.entries()) lines.push(`**Q${i + 1}** ${q.text}`);
+  } else lines.push('~No open questions about states.');
+  return { title: 'States', lines };
 };
 
 // ---------- checks ----------
