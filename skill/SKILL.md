@@ -1,6 +1,6 @@
 ---
 name: ds-loop
-description: DS Loop prompts from the Figma plugin. Use when a message starts with `[ds-loop v1 · plan]` (rebuild the designer's component as `<name> · v2` in Figma — structure from the base library, look from our repo — write the mapping table, and put a plan board next to it; `[ds-loop v1 · draft]` is the old name of the same prompt) or `[ds-loop v1 · code]` (write the v2 as code on the project's base in the components folder, a Storybook page with an "In context" section of five real places, Figma and Storybook screenshots side by side, one report).
+description: DS Loop prompts from the Figma plugin. Use when a message starts with `[ds-loop v1 · plan]` (rebuild the designer's component as `<name> · v2` in Figma — structure from the base library, look from our repo — write the mapping table, and put a plan board next to it; `[ds-loop v1 · draft]` is the old name of the same prompt) or `[ds-loop v1 · code]` (write the v2 as code on the project's base in the components folder, a Storybook page with an "In context" section of five real places, Figma and Storybook screenshots side by side, a Code Connect `.figma.ts` for the v2 (never published), one report).
 ---
 
 # DS Loop — agent side
@@ -41,7 +41,9 @@ Both halves:
 - Text written into Figma is English; replies are in the designer's language.
 
 Outside Figma, a plan run makes one Bash call: `../tools/gather.mjs` (versions, base,
-ours, census as one digest — `plan.md` step 1).
+ours, census as one digest — `plan.md` step 1). A code run reads the
+product's Code Connect to find ours and ends by writing a `.figma.ts` from
+the mapping, through `../tools/code-connect.mjs` (`code.md` steps 3 and 8).
 
 Files next to this one, read when a step points at them:
 `reading-sources.md` (base sources, Tailwind → numbers), `code-census.md`,
