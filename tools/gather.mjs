@@ -132,8 +132,12 @@ async function get(u) {
 }
 
 // ---------- lockfile ----------
-const LOCK = fs.existsSync(path.join(REPO, 'pnpm-lock.yaml')) ? fs.readFileSync(path.join(REPO, 'pnpm-lock.yaml'), 'utf8') : null;
-const NPMLOCK = !LOCK && fs.existsSync(path.join(REPO, 'package-lock.json')) ? readJSON(path.join(REPO, 'package-lock.json')) : null;
+// Read at REF like the sources, never from the working tree: a local bump of the base library
+// must not pair new versions with the old component source.
+const parseJSON = (s) => { try { return JSON.parse(s); } catch { return null; } };
+const LOCKS = catFiles(['pnpm-lock.yaml', 'package-lock.json']);
+const LOCK = LOCKS.get('pnpm-lock.yaml') ?? null;
+const NPMLOCK = !LOCK && LOCKS.has('package-lock.json') ? parseJSON(LOCKS.get('package-lock.json')) : null;
 const escRe = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 function importerBlock(name) {
   if (!LOCK) return '';
@@ -678,7 +682,8 @@ function compressUrls(urls) {
 async function main() {
   const lines = [];
   const P = (s = '') => lines.push(s);
-  const uiPkg = readJSON(path.join(REPO, COMP, 'package.json'))?.name || COMP;
+  const uiPkgJson = path.posix.join(COMP, 'package.json');
+  const uiPkg = parseJSON(catFiles([uiPkgJson]).get(uiPkgJson) ?? '')?.name || COMP;
   const cssFile = loadAppCss();
   // ours first (its imports steer which shadcn items/packages matter)
   const prelimNames = [KEBAB];
@@ -705,7 +710,7 @@ async function main() {
   P(`cache: base ${baseHit ? 'hit' : `miss (${stats.net} fetched, ${stats.netHit} cached)`} · ours ${ours.hit ? 'hit' : 'miss'} · census ${census.hit ? 'hit' : 'miss'}${census.note ? ` (${census.note})` : ''} · tokens ${tok ? `tokens-${opt.file}.json` : opt.file ? 'none yet → H.tokens in the one read' : '— (no --file)'}`);
   if (stats.netMiss.length) P(`404/failed: ${stats.netMiss.join(' ')}`);
   P('');
-  P(`## Versions (${LOCK ? 'pnpm-lock' : NPMLOCK ? 'package-lock' : 'no lockfile'})`);
+  P(`## Versions (${LOCK ? 'pnpm-lock' : NPMLOCK ? 'package-lock' : 'no lockfile'} at ${REF} ${REF_SHA.slice(0, 9)})`);
   P(Object.entries(versions).map(([k, v]) => `${k} ${v.version}${v.range ? ` (${v.range}, ${v.from})` : ` (${v.from})`}`).join(' · ') || '—');
   P('');
   P('## Base');

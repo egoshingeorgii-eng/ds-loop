@@ -52,11 +52,13 @@ grows by little:
 
 `figma-helpers.js` lives once per Figma file in `figma.root` shared plugin
 data `ds_loop`/`helpers` (CONTRACT §1a). Every `use_figma` script starts with
-this prelude (one line; `tools/build-helpers.mjs` keeps the version current):
+this prelude (one line; `tools/build-helpers.mjs` keeps the version and the
+hash of the helpers' code current, and the prelude runs the stored code only
+when its hash matches):
 
 <!-- prelude -->
 ```js
-const d=JSON.parse(figma.root.getSharedPluginData('ds_loop','helpers')||'{}');if(d.version!=='hda1018')return{needInstall:d.version||null};const H=new Function(d.src+';return __dsl')()(figma);
+const d=JSON.parse(figma.root.getSharedPluginData('ds_loop','helpers')||'{}');if(d.version!=='hb92e1f')return{needInstall:d.version||null};const s=d.src||'';let h=2166136261;for(let i=0;i<s.length;i++)h=Math.imul(h^s.charCodeAt(i),16777619);if(h>>>0!==4166822927)return{needInstall:d.version,tampered:true};const H=new Function(s+';return __dsl')()(figma);
 ```
 
 The first call of a run is a read that starts with the prelude. It returns
@@ -64,9 +66,18 @@ The first call of a run is a read that starts with the prelude. It returns
 them **through a subagent** (Agent tool, `model: "haiku"`): "Read
 `~/Documents/GitHub/ds-loop/skill/helpers-install.js` and paste its
 whole content as the `code` of one `use_figma` call on file `<fileKey>`;
-reply with the tool result only." That keeps the 22 KB installer out of your
+reply with the tool result only." That keeps the 24 KB installer out of your
 context. Then repeat the read. Never install into a file you were not asked
 to work in.
+
+`{ needInstall, tampered: true }` means the file has helpers under the right
+version but their code is not the code this skill built (someone or
+something changed it in the file). The prelude did not run it. Reinstall the
+same way (subagent pastes `helpers-install.js`), repeat the read, and tell the
+designer in your reply: "The DS Loop helpers stored in this Figma file had
+been changed, not by DS Loop; I replaced them with the original." If the
+repeat read says `tampered` again, stop and say so — do not run the stored
+code any other way.
 
 Reference (all async unless marked; names are tokens, see Caches):
 

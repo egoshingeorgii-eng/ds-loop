@@ -126,7 +126,21 @@ Written by the agent (via `skill/helpers-install.js`), read by every agent
 }
 ```
 
-~25 KB. Removing the key is harmless: the next agent run reinstalls it.
+~24 KB. Removing the key is harmless: the next agent run reinstalls it.
+
+**Integrity.** Anyone who can edit the Figma file can rewrite `src`, and the
+agent runs it. So the prelude (in `skill/plan.md`, on the agent's machine, not
+in the file) hashes `src` and runs it only if the hash equals a constant
+`tools/build-helpers.mjs` baked in; otherwise it returns
+`{ needInstall, tampered: true }` and the agent reinstalls and tells the
+designer. Figma's plugin sandbox "does not expose browser APIs" (Plugin API
+docs, "How plugins run"; `crypto.subtle` is not among the built-ins it
+lists), so the hash is FNV-1a 32-bit, inline. What that protects against: accidental damage, a stale
+or hand-edited copy, and someone pasting other code under the current version
+string. What it does **not** protect against: a determined attacker — FNV is
+not cryptographic, and a `src` with the same hash can be computed quickly from
+this public repo. Treat a file whose editors you do not trust as untrusted
+for agent runs.
 Later option: the plugin writes it on open, so the agent never pastes it.
 
 ---

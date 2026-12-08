@@ -13,7 +13,9 @@ maps to code.
 ## Budget
 
 Same rules as [`plan.md`](plan.md#budget--read-first): prelude + helpers for
-every Figma read (`H.readCompact`, `H.readback`, `H.get`), no
+every Figma read (`H.readCompact`, `H.readback`, `H.get`; on `needInstall`
+or `tampered` reinstall and tell the designer exactly as `plan.md` →
+"Helpers" says), no
 `get_metadata` / `get_design_context`, one read call for everything in step
 1, screenshots at `maxDimension` 800 and only in step 6, Bash output capped
 (`| head`, `grep -n`), files read by range, the caches in `plan.md`
