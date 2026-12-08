@@ -167,8 +167,9 @@ without `sonner` (`extras` present, no `sonner`) → Base UI's own Toast
 ## 3. v2 — the v2 node · `draft` and `mapping`; plan board · `board`
 
 The agent builds **the designer's component, rebuilt properly**: structure from
-the base, look from the repo's current component (or the designer's, when
-"What I want" says so), the designer's extras kept and marked. It sits in free
+the base, look from the repo's current component or the designer's — the
+designer picks which in the plugin (`request.look`, §4a; the prompt's `Look:`
+line) — the designer's extras kept and marked. It sits in free
 space **inside** the source's section (or parent frame), next to the source,
 and is named `<sourceName> · v2`. It must be a component set or a component.
 Next to it the agent places the **plan board** (a frame named
@@ -189,7 +190,9 @@ Next to it the agent places the **plan board** (a frame named
     "https://cdn.jsdelivr.net/npm/@base-ui/react@1.4.1/popover/index.parts.d.ts",
     "repo:packages/ui/src/components/popover.tsx"
   ],
-  "look": "repo",              // optional: "repo" | "designer" | "base" — where the look came from
+  "look": "repo",              // optional: "repo" | "designer" | "base" — where the look came from:
+                               // the prompt's "Look:" line (request.look); "repo" with no component
+                               // in the repo → "base"; "new from the base" → "repo" or "base"
   "boardNodeId": "789:40",     // optional: the plan board frame
   "createdAt": "2026-11-20T12:00:00.000Z",
   "updatedAt": "2026-11-21T12:00:00.000Z" // optional: last rebuild
@@ -304,11 +307,20 @@ What the designer asked for, written by the plugin as they write it (and on
       "takeOnly": "the close button"        // "" = take whatever fits
     }
   ],
+  "look": "designer",                       // optional: "repo" (default) | "designer"
   "updatedAt": "2026-11-21T12:00:00.000Z"
 }
 ```
 
 - `text` is free text, may be `""`. Keep it as typed (any language).
+- `look` (added 2026-12-08, still `v: 1`): whose look the v2 keeps — the
+  plugin's **Keep the look of** switch, **Code** / **My design**.
+  `repo` = the product's current component (the default; a record without the
+  field, or with a value the reader doesn't know, means `repo`);
+  `designer` = the designer's component as drawn, the code changes to match.
+  Two values only: `draft.look: "base"` (§3) is not a choice — the agent
+  writes it when the repo has no such component. "What I want" still refines
+  details either way ("keep my radius" under **Code**).
 - `references` may be empty. A reference is any node on any page of the same
   file; the agent reads it read-only (screenshot + layer tree). The designer's
   own other variants count too.
@@ -343,6 +355,10 @@ Version: the project declares {{package}} {{range}}. Resolve the exact version f
 Base sources (starting points; list the version's real files before reading):
 - {{url}}            // shadcn registry file; Base UI's <name>/index.parts.d.ts; jsdelivr file list of the package@version
 
+Look: {{one of, from request.look (§4a):}}
+  the code's — keep our repo's current look (the base's if the repo has none); the designer's values only where "What I want" asks.
+  the designer's — keep "{{sourceName}}" as drawn (spacing, radius, colours, type); the code changes to match.
+
 What I want:
 {{request.text, verbatim; "—" when empty}}
 
@@ -353,7 +369,8 @@ References:
 Do:
 1. Read the base (parts, props) at the lockfile version, and our repo's current {{type}} in {{componentsPath}} (its look).
 2. Build "{{sourceName}} · v2" in free space inside the designer's section: structure from the base,
-   look from the repo's component as this file's variables (the designer's look where "What I want" asks for it),
+   {{Look: the code's →}} look from the repo's component as this file's variables (the designer's look only where "What I want" asks for it),
+   {{Look: the designer's →}} look from the designer's component as drawn, bound to this file's variables (a "styling" row wherever it differs from the repo's),
    the designer's extras kept and marked. The v2 is a new node beside the designer's component, never that component
    itself (its id differs from the source's); update an existing v2 in place only when it is such a separate node.
 3. Write shared plugin data (namespace "ds_loop"): "draft" and "mapping" on the v2, "board" on the plan board.
@@ -395,6 +412,7 @@ What I want:
 
 References:
 —                                                     // none in this form yet
+                                                      // no "Look:" line: there is no designer's look to keep
 
 Do:
 1. Read the base (parts, props) at the lockfile version, and our repo's current {{type}} in {{componentsPath}} if there is one (its look).
@@ -449,6 +467,10 @@ Mapping table on the v2 (Figma → code · source — note):
 - {{figma}} → {{code}} · {{source}}[ — {{note}}]        // one per `mapping` row, in table order; e.g.
                                                          // "- Panel/Header/Close → IconButton · extension — top right of the header"
                                                          // "- Side = Top / Bottom → side on Popover.Positioner · base"
+
+Look: {{one of, from the latest request.look (§4a):}}
+  the code's — keep our component's current classes; change only what the "styling" rows ask.
+  the designer's — the v2 carries the designer's look; the "styling" rows change our component's classes to match.
 
 What I want (latest):
 {{request.text, verbatim; "—" when empty}}

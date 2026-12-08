@@ -104,3 +104,11 @@ test('components path from the profile', () => {
 test('mapping line without a note', () => {
   assert.equal(mappingLine({ id: 'r1', figma: 'Panel', code: 'Popover.Popup', source: 'base', note: '' }), '- Panel → Popover.Popup · base');
 });
+
+test('look line: the code\'s by default, the designer\'s when chosen', () => {
+  const repo = buildCodePrompt(dsInput());
+  assert.ok(repo.includes(`\nLook: the code's — keep our component's current classes; change only what the "styling" rows ask.\n\nWhat I want (latest):\n`));
+  const designer = buildCodePrompt(dsInput({ request: { ...DS_REQUEST, look: 'designer' } }));
+  assert.ok(designer.includes(`\nLook: the designer's — the v2 carries the designer's look; the "styling" rows change our component's classes to match.\n\nWhat I want (latest):\n`));
+  assert.equal(designer.match(/^Look: /gm)?.length, 1);
+});

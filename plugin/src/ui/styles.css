@@ -1100,6 +1100,57 @@ details[open] > summary .chev {
   text-wrap: pretty;
 }
 
+/* "Keep the look of": a two-option segmented control under the text field.
+   Figma-like: a sunken track, the chosen segment raised on the panel colour. */
+.look {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+}
+.look-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.look-row > .label {
+  flex: 1 1 auto;
+}
+.seg {
+  display: inline-flex;
+  flex: 0 0 auto;
+  padding: 2px;
+  gap: 2px;
+  border-radius: var(--r-control);
+  background: var(--bg-sunken);
+}
+.seg-btn {
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: calc(var(--r-control) - 1px);
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-weight: 500;
+  cursor: default;
+  transition:
+    background-color 120ms var(--ease),
+    color 120ms var(--ease);
+}
+.seg-btn:hover {
+  color: var(--ink);
+}
+.seg-btn[aria-pressed='true'] {
+  background: var(--bg);
+  border-color: var(--line);
+  color: var(--ink);
+}
+.seg-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 1px var(--line-selected);
+}
+
 .refs {
   display: flex;
   flex-direction: column;

@@ -142,13 +142,16 @@ test('no open sources ("Other"): prompt still builds, says so', () => {
 
 test('request record: built trimmed, read back, malformed references dropped', () => {
   const now = new Date('2026-11-21T12:00:00.000Z');
-  const r = buildRequest(' hi ', [{ nodeId: '1:2', name: 'A', takeOnly: ' x ' }], now);
-  assert.deepEqual(r, { v: 1, text: 'hi', references: [{ nodeId: '1:2', name: 'A', takeOnly: 'x' }], updatedAt: '2026-11-21T12:00:00.000Z' });
+  const r = buildRequest(' hi ', [{ nodeId: '1:2', name: 'A', takeOnly: ' x ' }], 'designer', now);
+  assert.deepEqual(r, { v: 1, text: 'hi', references: [{ nodeId: '1:2', name: 'A', takeOnly: 'x' }], look: 'designer', updatedAt: '2026-11-21T12:00:00.000Z' });
   assert.deepEqual(readRequestRecord(JSON.parse(JSON.stringify(r))), r);
+  // A record saved before `look` existed reads as today: the repo's look.
   assert.deepEqual(
     readRequestRecord({ v: 1, text: 't', references: [{ nodeId: '1:2', name: 'A' }, { name: 'no id' }, 7] }),
-    { v: 1, text: 't', references: [{ nodeId: '1:2', name: 'A', takeOnly: '' }], updatedAt: '' }
+    { v: 1, text: 't', references: [{ nodeId: '1:2', name: 'A', takeOnly: '' }], look: 'repo', updatedAt: '' }
   );
+  assert.equal(readRequestRecord({ v: 1, text: 't', references: [], look: 'base' })?.look, 'repo');
+  assert.equal(buildRequest('t', []).look, 'repo');
   assert.equal(readRequestRecord({ v: 2, text: 't', references: [] }), undefined);
   assert.equal(readRequestRecord(undefined), undefined);
 });
@@ -226,4 +229,19 @@ test('a component built new from the base is its own v2', async () => {
   const found = findDraft('80:1', [{ nodeId: '80:1', name: 'Toast', draft, mapping: '' }]);
   assert.equal(found.kind, 'found');
   assert.equal(findDraft('81:1', [{ nodeId: '80:1', name: 'Toast', draft, mapping: '' }]).kind, 'none', 'not someone else’s');
+});
+
+test('look: the code\'s by default (old records too), the designer\'s when chosen — one line plus Do step 2', async () => {
+  const repo = await dsPrompt(); // DS_REQUEST has no `look`: saved before the switch existed
+  assert.ok(repo.includes(`\nLook: the code's — keep our repo's current look (the base's if the repo has none); the designer's values only where "What I want" asks.\n\nWhat I want:\n`));
+  assert.ok(repo.includes(`   look from the repo's component as this file's variables (the designer's look only where "What I want" asks for it),\n`));
+  assert.ok(!repo.includes("Look: the designer's"));
+
+  const designer = await dsPrompt({ ...DS_REQUEST, look: 'designer' });
+  assert.ok(designer.includes(`\nLook: the designer's — keep "Popover" as drawn (spacing, radius, colours, type); the code changes to match.\n\nWhat I want:\n`));
+  assert.ok(designer.includes(`   look from the designer's component as drawn, bound to this file's variables (a "styling" row wherever it differs from the repo's),\n`));
+  assert.equal(designer.match(/^Look: /gm)?.length, 1);
+  // Everything else is the same prompt.
+  const strip = (p: string) => p.split('\n').filter((l) => !l.startsWith('Look: ') && !l.startsWith('   look from ')).join('\n');
+  assert.equal(strip(designer), strip(repo));
 });

@@ -25,6 +25,8 @@ Mapping table on the v2 (Figma → code · source — note):
 - Show close button → IconButton · extension
 - Title → children on Popover.Title · base
 
+Look: the code's — keep our component's current classes; change only what the "styling" rows ask.
+
 What I want (latest):
 Keep my spacing. Close button in the header, top right. Density=Compact — decide if it should stay a popover.
 

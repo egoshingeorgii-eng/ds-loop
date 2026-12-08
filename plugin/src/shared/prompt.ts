@@ -1,7 +1,7 @@
 // "Prompt: plan" and "Prompt: code" (CONTRACT §5): the text the designer copies to their agent.
 // Pure: everything it needs comes in as arguments, so it is snapshot-tested.
 import type { BaseSpec, SourceRef } from './baseSpec.ts';
-import type { ProjectProfile, RequestRecord } from './contract.ts';
+import { lookOf, type ProjectProfile, type RequestRecord } from './contract.ts';
 import { componentsPathOf, pickedPackages } from './profile.ts';
 import { CDN, RESOLVE_API } from './readBase.ts';
 import type { RowLine } from './draft.ts';
@@ -136,6 +136,23 @@ function referenceLines(fileKey: string | undefined, request: RequestRecord): st
   });
 }
 
+/**
+ * The plan prompt's "Look:" line (CONTRACT §4a `request.look`): the
+ * designer's choice in the plugin, so the agent doesn't infer it from "What I want".
+ */
+export function planLookLine(request: RequestRecord, sourceName: string): string {
+  return lookOf(request) === 'designer'
+    ? `Look: the designer's — keep "${sourceName}" as drawn (spacing, radius, colours, type); the code changes to match.`
+    : `Look: the code's — keep our repo's current look (the base's if the repo has none); the designer's values only where "What I want" asks.`;
+}
+
+/** The code prompt's "Look:" line: what the choice means for the classes. */
+export function codeLookLine(request: RequestRecord): string {
+  return lookOf(request) === 'designer'
+    ? `Look: the designer's — the v2 carries the designer's look; the "styling" rows change our component's classes to match.`
+    : `Look: the code's — keep our component's current classes; change only what the "styling" rows ask.`;
+}
+
 // ---------- the prompt ----------
 
 const EXACT = /^\d+\.\d+\.\d+(-[\w.]+)?$/;
@@ -194,6 +211,8 @@ export function buildPlanPrompt(input: PlanPromptInput): string {
       : ['- — (the plugin found no open sources; read the library in the repo)']),
     ...(spec?.notes ?? []).map((n) => `Note: ${n}`),
     '',
+    planLookLine(request, source.name),
+    '',
     'What I want:',
     request.text.trim() === '' ? '—' : request.text.trim(),
     '',
@@ -205,7 +224,9 @@ export function buildPlanPrompt(input: PlanPromptInput): string {
       componentsPathOf(profile) === '' ? ' (find where components live; its look).' : ` in ${components} (its look).`
     }`,
     `2. Build "${v2}" in free space inside the designer's section: structure from the base,`,
-    '   look from the repo\'s component as this file\'s variables (the designer\'s look where "What I want" asks for it),',
+    lookOf(request) === 'designer'
+      ? `   look from the designer's component as drawn, bound to this file's variables (a "styling" row wherever it differs from the repo's),`
+      : `   look from the repo's component as this file's variables (the designer's look only where "What I want" asks for it),`,
     '   the designer\'s extras kept and marked. The v2 is a new node beside the designer\'s component, never that component',
     '   itself (its id differs from the source\'s); update an existing v2 in place only when it is such a separate node.',
     '3. Write shared plugin data (namespace "ds_loop"): "draft" and "mapping" on the v2, "board" on the plan board.',
@@ -379,6 +400,8 @@ export function buildCodePrompt(input: CodePromptInput): string {
     '',
     'Mapping table on the v2 (Figma → code · source — note):',
     ...(rows === undefined || rows.length === 0 ? ['—'] : rows.map(mappingLine)),
+    '',
+    codeLookLine(request),
     '',
     'What I want (latest):',
     request.text.trim() === '' ? '—' : request.text.trim(),

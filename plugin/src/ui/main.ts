@@ -6,10 +6,12 @@ import {
   BASE_LABELS,
   buildRequest,
   CONTRACT_VERSION,
+  lookOf,
   type BaseId,
   type DecidedHow,
   type ProjectProfile,
   type Reference,
+  type RequestLook,
   type RequestRecord,
   type TypeHow,
 } from '../shared/contract.ts';
@@ -57,6 +59,13 @@ type BaseState =
 
 type PromptKind = 'plan' | 'code';
 
+/** "What I want", references and whose look wins, as being written for one component. */
+interface DraftRequest {
+  text: string;
+  references: Reference[];
+  look: RequestLook;
+}
+
 interface State {
   ready: boolean;
   profile: ProjectProfile | undefined;
@@ -77,7 +86,7 @@ interface State {
   /** Pasted link that did not parse. */
   fileLinkError: string;
   /** "What I want" + references being written, per designer's component (seeded from its stored `request`). */
-  requests: Map<string, { text: string; references: Reference[] }>;
+  requests: Map<string, DraftRequest>;
   /** Picking references on the canvas for one component. */
   picking: { readonly subjectNodeId: string; readonly subjectName: string; nodes: readonly PickedNode[] } | undefined;
   /**
@@ -228,6 +237,7 @@ function seedRequest(sel: SelectionInfo) {
   state.requests.set(sel.nodeId, {
     text: sel.request?.text ?? '',
     references: [...(sel.request?.references ?? [])],
+    look: lookOf(sel.request),
   });
 }
 
@@ -253,13 +263,13 @@ function flushSave() {
   pendingSave = undefined;
   const r = nodeId === undefined ? undefined : state.requests.get(nodeId);
   if (nodeId === undefined || r === undefined) return;
-  send({ type: 'save-request', nodeId, record: buildRequest(r.text, r.references) });
+  send({ type: 'save-request', nodeId, record: buildRequest(r.text, r.references, r.look) });
 }
 
-function requestFor(nodeId: string): { text: string; references: Reference[] } {
+function requestFor(nodeId: string): DraftRequest {
   let r = state.requests.get(nodeId);
   if (r === undefined) {
-    r = { text: '', references: [] };
+    r = { text: '', references: [], look: 'repo' };
     state.requests.set(nodeId, r);
   }
   return r;
@@ -406,7 +416,9 @@ function render() {
   const focusKey =
     active instanceof HTMLElement && active.dataset.field
       ? `[data-field="${active.dataset.field}"]${active.dataset.index ? `[data-index="${active.dataset.index}"]` : ''}`
-      : undefined;
+      : active instanceof HTMLElement && active.dataset.action === 'set-look'
+        ? `[data-action="set-look"][data-look="${active.dataset.look ?? ''}"]`
+        : undefined;
   const caret =
     active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement
       ? [active.selectionStart, active.selectionEnd] as const
@@ -420,10 +432,12 @@ function render() {
   lastHtml = html;
   app.innerHTML = html;
   if (focusKey) {
-    const el = app.querySelector<HTMLInputElement | HTMLTextAreaElement>(focusKey);
+    const el = app.querySelector<HTMLElement>(focusKey);
     if (el) {
       el.focus({ preventScroll: true });
-      if (caret && caret[0] !== null && caret[1] !== null) el.setSelectionRange(caret[0], caret[1]);
+      if ((el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && caret && caret[0] !== null && caret[1] !== null) {
+        el.setSelectionRange(caret[0], caret[1]);
+      }
     }
   }
   // Keep expanded parts and the scroll position across re-renders.
@@ -832,6 +846,7 @@ function renderRequest(sel: ComponentSel): string {
     <textarea id="want-text" class="want-text" data-field="wantText" rows="5" spellcheck="true"
       placeholder="e.g. Keep my spacing. Add a close button in the header. Should the Compact density stay a popover?">${esc(r.text)}</textarea>
     <p class="caption">In your own words, any language. The agent rebuilds ${esc(sel.name)} from the base and follows this.</p>
+    ${renderLook(r.look)}
     <div class="refs">
       <div class="sub-head"><span class="label">References</span><span class="caption">${r.references.length > 0 ? r.references.length : 'Optional'}</span></div>
       ${refs ? `<ul class="ref-list">${refs}</ul>` : '<p class="caption">Frames to learn from: your other variants, a pasted screenshot of another product.</p>'}
@@ -839,6 +854,26 @@ function renderRequest(sel: ComponentSel): string {
     </div>
     ${renderPromptBox(sel)}
   </section>`;
+}
+
+const LOOK_OPTIONS: readonly { readonly look: RequestLook; readonly label: string; readonly caption: string }[] = [
+  { look: 'repo', label: 'Code', caption: 'The v2 keeps the product’s current look. Ask for single changes in words above.' },
+  { look: 'designer', label: 'My design', caption: 'The v2 keeps the look you drew; the code changes to match.' },
+];
+
+/** Whose look the v2 keeps (CONTRACT §4a `request.look`): two options, the code's by default. */
+function renderLook(look: RequestLook): string {
+  const on = LOOK_OPTIONS.find((o) => o.look === look) ?? LOOK_OPTIONS[0];
+  const buttons = LOOK_OPTIONS.map(
+    (o) => `<button class="seg-btn" data-action="set-look" data-look="${o.look}" aria-pressed="${o.look === look}">${esc(o.label)}</button>`
+  ).join('');
+  return `<div class="look">
+    <div class="look-row">
+      <span class="label" id="look-label">Keep the look of</span>
+      <div class="seg" role="group" aria-labelledby="look-label">${buttons}</div>
+    </div>
+    <p class="caption">${esc(on?.caption ?? '')}</p>
+  </div>`;
 }
 
 /** Picking references: the canvas selection is what gets added. */
@@ -1313,7 +1348,7 @@ function copyAndShow(kind: PromptKind, forNode: string, text: string) {
 /** The latest request, saved on the component now (a pending typing save is folded in). */
 function saveRequestNow(nodeId: string): RequestRecord {
   const r = requestFor(nodeId);
-  const request = buildRequest(r.text, r.references);
+  const request = buildRequest(r.text, r.references, r.look);
   if (pendingSave === nodeId) {
     if (saveTimer !== undefined) clearTimeout(saveTimer);
     saveTimer = undefined;
@@ -1589,6 +1624,17 @@ app.addEventListener('click', (e) => {
       }
       state.picking = undefined;
       send({ type: 'pick-end', subjectNodeId: p.subjectNodeId });
+      render();
+      return;
+    }
+    case 'set-look': {
+      const sel = state.selection;
+      const look = el.dataset.look;
+      if (sel.kind !== 'component' || (look !== 'repo' && look !== 'designer')) return;
+      const r = requestFor(sel.nodeId);
+      if (r.look === look) return;
+      r.look = look;
+      scheduleSave(sel.nodeId, 0);
       render();
       return;
     }

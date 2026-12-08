@@ -144,8 +144,9 @@ reply.
 
 Take: file key (`File:`), `sourceNodeId` (also in `Link:`), source name, page,
 `type`, base label and packages, `componentsPath`, version range, source URLs,
-**What I want** (verbatim), **References** (links, each with an optional
-"take only X"). `—` = the plugin had no value.
+**Look** (`the code's` | `the designer's`; no line = an older plugin →
+`the code's`), **What I want** (verbatim), **References** (links, each with an
+optional "take only X"). `—` = the plugin had no value.
 
 Then **one Bash call** from the repo root — this replaces the lockfile grep,
 the base reads (step 3), the read of ours (step 4) and the census (step 9):
@@ -310,9 +311,19 @@ plain value, listed on the board.
 - **The code's colour family is not the file's.** `text-gray-700` in code,
   only slate in the file → bind `slate-700`, never a hex to mimic gray, and
   keep the class in the row's `note` ("slate-700 (code: text-gray-700)").
-- **"What I want" asks to keep the designer's look** ("keep my look") → take
-  those values from the source; one `styling` row per layer where design ≠
-  code, `note` "design value (code: code value)".
+- **Whose look: the prompt's `Look:` line decides** — the designer picked it
+  in the plugin; don't infer it from "What I want".
+  - `Look: the code's` → everything above; `draft.look: "repo"` (`"base"` when
+    the repo has no such component). "What I want" may still keep single
+    designer values ("keep my spacing") → those as `styling` rows.
+  - `Look: the designer's` → take every visible value from the source
+    (padding, gap, radius, border, fill, text, shadow, max width), bound to the
+    file's tokens by the same rules; one `styling` row per layer where design
+    ≠ code, `note` "design value (code: code value)"; `draft.look:
+    "designer"`. Structure still from the base. A part the source lacks →
+    the repo's look for it, said on the board. "What I want" may still ask for
+    single code values ("but the code's shadow").
+  - Rows: `styling` = design ≠ code, under either look.
 
 **The designer's extras — kept and marked.** Every source layer, property or
 value with no base counterpart, and every reference's "take only X":
@@ -433,7 +444,8 @@ don't clip, and the shadow is not clipped.
 Per CONTRACT §3:
 - `draft`: `base` = profile id; `baseVersion` = range; `resolvedVersion`;
   `builtFrom` = every URL (exact version) and `repo:<path>` read; `look` =
-  `repo` | `designer` | `base`; `boardNodeId` once the board exists.
+  `repo` | `designer` | `base` per the `Look:` line (step 5); `boardNodeId`
+  once the board exists.
 - `mapping.rows`: one per v2 layer (not the root) and per property, plus a
   `styling` row per layer whose look departs from the code; ids `r1…` in
   tree order then property order, kept on an update when the `figma` side is
@@ -505,7 +517,7 @@ with these changes:
   is this type (→ update it in place), tokens per the digest. No
   `readCompact` of a source, no `request`, no references (the form has none).
 - **5.** Structure and properties from the base only; the look from ours (else
-  the base's); **no designer extras, no "keep my look"** — "What I want"
+  the base's); **no designer extras, no "keep my look"**, no `Look:` line — "What I want"
   still comes first. Variants: the base's design props (`Side`, `Type`, …),
   sparse as in step 5's rule, ≤ ~30. A component set when the base has
   variants, else one component. Texts are placeholders (step 5).
