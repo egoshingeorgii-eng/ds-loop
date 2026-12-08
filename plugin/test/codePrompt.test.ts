@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import type { RequestRecord } from '../src/shared/contract.ts';
 import { findDraft } from '../src/shared/draft.ts';
 import { layoutRules } from '../src/shared/layout.ts';
-import { buildCodePrompt, mappingLine, SKILL_PATH, type CodePromptInput, type V2Summary } from '../src/shared/prompt.ts';
+import { buildCodePrompt, codeResultLine, mappingLine, SKILL_PATH, type CodePromptInput, type V2Summary } from '../src/shared/prompt.ts';
 import { DS_BOARD, DS_FILE_KEY, DS_PROFILE, DS_REQUEST, DS_SOURCE, DS_V2 } from './sampleDs.ts';
 import { POPOVER_V2 } from './layoutFixtures.ts';
 
@@ -107,8 +107,28 @@ test('mapping line without a note', () => {
 
 test('look line: the code\'s by default, the designer\'s when chosen', () => {
   const repo = buildCodePrompt(dsInput());
-  assert.ok(repo.includes(`\nLook: the code's — keep our component's current classes; change only what the "styling" rows ask.\n\nWhat I want (latest):\n`));
+  assert.ok(repo.includes(`\nLook: the code's — keep our component's current classes; change only what the "styling" rows ask.\nResult: `));
   const designer = buildCodePrompt(dsInput({ request: { ...DS_REQUEST, look: 'designer' } }));
-  assert.ok(designer.includes(`\nLook: the designer's — the v2 carries the designer's look; the "styling" rows change our component's classes to match.\n\nWhat I want (latest):\n`));
+  assert.ok(designer.includes(`\nLook: the designer's — the v2 carries the designer's look; the "styling" rows change our component's classes to match.\nResult: `));
   assert.equal(designer.match(/^Look: /gm)?.length, 1);
+});
+
+test('result line: a new v2 by default, the existing one on its own branch when chosen', () => {
+  const v2 = buildCodePrompt(dsInput());
+  assert.ok(v2.includes(`\nResult: a new v2 next to it — PopoverV2 beside our current Popover; leave the old one and its callers alone.\n\nWhat I want (latest):\n`));
+  const existing = buildCodePrompt(dsInput({ request: { ...DS_REQUEST, target: 'existing' } }));
+  assert.ok(
+    existing.includes(
+      `\nResult: update the existing one — change our current Popover in place on branch ds/popover-update; keep its exports and props except the breaks the designer OK'd on the plan board; check every caller.\n\nWhat I want (latest):\n`
+    )
+  );
+  assert.equal(existing.match(/^Result: /gm)?.length, 1);
+  const strip = (p: string) => p.split('\n').filter((l) => !l.startsWith('Result: ')).join('\n');
+  assert.equal(strip(existing), strip(v2));
+});
+
+test('result line: multi-word types get a kebab branch and a Pascal v2 name', () => {
+  const req = { ...DS_REQUEST, target: 'existing' as const };
+  assert.match(codeResultLine(req, 'Date picker'), /branch ds\/date-picker-update;/);
+  assert.match(codeResultLine(DS_REQUEST, 'Date picker'), /— DatePickerV2 beside our current Date picker;/);
 });

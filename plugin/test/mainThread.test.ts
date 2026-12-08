@@ -42,8 +42,21 @@ test('request saved on the set comes back on reopen — set or a variant selecte
   const third = openPlugin(w);
   await third.send({ type: 'ready' });
   // JSON round-trip: the vm's objects come from another realm.
-  // A record saved without a look reads back with the default one (CONTRACT §4a).
-  assert.deepEqual(JSON.parse(JSON.stringify(selectionOf(third.posted)?.request)), { ...record('Keep my spacing.'), look: 'repo' });
+  // A record saved without a look or a target reads back with the defaults (CONTRACT §4a).
+  assert.deepEqual(JSON.parse(JSON.stringify(selectionOf(third.posted)?.request)), { ...record('Keep my spacing.'), look: 'repo', target: 'v2' });
+});
+
+test('"Result: Update existing" is saved on the component and comes back on reopen', async () => {
+  const { w, set } = popoverWorld();
+  w.page.selection = [set];
+  const first = openPlugin(w);
+  await first.send({ type: 'ready' });
+  await first.send({ type: 'save-request', nodeId: '204:118', record: { ...record('Keep the API.'), target: 'existing' } });
+  assert.equal(JSON.parse(set.getSharedPluginData('ds_loop', 'request')).target, 'existing');
+
+  const again = openPlugin(w);
+  await again.send({ type: 'ready' });
+  assert.equal((selectionOf(again.posted)?.request as { target: string }).target, 'existing');
 });
 
 test('selecting the component again after something else sends its request', async () => {

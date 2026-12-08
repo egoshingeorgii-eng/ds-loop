@@ -142,16 +142,25 @@ test('no open sources ("Other"): prompt still builds, says so', () => {
 
 test('request record: built trimmed, read back, malformed references dropped', () => {
   const now = new Date('2026-11-21T12:00:00.000Z');
-  const r = buildRequest(' hi ', [{ nodeId: '1:2', name: 'A', takeOnly: ' x ' }], 'designer', now);
-  assert.deepEqual(r, { v: 1, text: 'hi', references: [{ nodeId: '1:2', name: 'A', takeOnly: 'x' }], look: 'designer', updatedAt: '2026-11-21T12:00:00.000Z' });
+  const r = buildRequest(' hi ', [{ nodeId: '1:2', name: 'A', takeOnly: ' x ' }], 'designer', 'existing', now);
+  assert.deepEqual(r, {
+    v: 1,
+    text: 'hi',
+    references: [{ nodeId: '1:2', name: 'A', takeOnly: 'x' }],
+    look: 'designer',
+    target: 'existing',
+    updatedAt: '2026-11-21T12:00:00.000Z',
+  });
   assert.deepEqual(readRequestRecord(JSON.parse(JSON.stringify(r))), r);
-  // A record saved before `look` existed reads as today: the repo's look.
+  // A record saved before `look` and `target` existed reads as today: the repo's look, a new v2.
   assert.deepEqual(
     readRequestRecord({ v: 1, text: 't', references: [{ nodeId: '1:2', name: 'A' }, { name: 'no id' }, 7] }),
-    { v: 1, text: 't', references: [{ nodeId: '1:2', name: 'A', takeOnly: '' }], look: 'repo', updatedAt: '' }
+    { v: 1, text: 't', references: [{ nodeId: '1:2', name: 'A', takeOnly: '' }], look: 'repo', target: 'v2', updatedAt: '' }
   );
   assert.equal(readRequestRecord({ v: 1, text: 't', references: [], look: 'base' })?.look, 'repo');
+  assert.equal(readRequestRecord({ v: 1, text: 't', references: [], target: 'replace' })?.target, 'v2');
   assert.equal(buildRequest('t', []).look, 'repo');
+  assert.equal(buildRequest('t', []).target, 'v2');
   assert.equal(readRequestRecord({ v: 2, text: 't', references: [] }), undefined);
   assert.equal(readRequestRecord(undefined), undefined);
 });
@@ -233,15 +242,32 @@ test('a component built new from the base is its own v2', async () => {
 
 test('look: the code\'s by default (old records too), the designer\'s when chosen — one line plus Do step 2', async () => {
   const repo = await dsPrompt(); // DS_REQUEST has no `look`: saved before the switch existed
-  assert.ok(repo.includes(`\nLook: the code's — keep our repo's current look (the base's if the repo has none); the designer's values only where "What I want" asks.\n\nWhat I want:\n`));
+  assert.ok(repo.includes(`\nLook: the code's — keep our repo's current look (the base's if the repo has none); the designer's values only where "What I want" asks.\nResult: `));
   assert.ok(repo.includes(`   look from the repo's component as this file's variables (the designer's look only where "What I want" asks for it),\n`));
   assert.ok(!repo.includes("Look: the designer's"));
 
   const designer = await dsPrompt({ ...DS_REQUEST, look: 'designer' });
-  assert.ok(designer.includes(`\nLook: the designer's — keep "Popover" as drawn (spacing, radius, colours, type); the code changes to match.\n\nWhat I want:\n`));
+  assert.ok(designer.includes(`\nLook: the designer's — keep "Popover" as drawn (spacing, radius, colours, type); the code changes to match.\nResult: `));
   assert.ok(designer.includes(`   look from the designer's component as drawn, bound to this file's variables (a "styling" row wherever it differs from the repo's),\n`));
   assert.equal(designer.match(/^Look: /gm)?.length, 1);
   // Everything else is the same prompt.
   const strip = (p: string) => p.split('\n').filter((l) => !l.startsWith('Look: ') && !l.startsWith('   look from ')).join('\n');
   assert.equal(strip(designer), strip(repo));
+});
+
+test('result: a new v2 by default (old records too), the existing one when chosen — one line, nothing else changes', async () => {
+  const v2 = await dsPrompt(); // DS_REQUEST has no `target`: saved before the switch existed
+  assert.ok(v2.includes(`\nResult: a new v2 next to it — PopoverV2 beside our current Popover; its callers stay as they are.\n\nWhat I want:\n`));
+  assert.ok(!v2.includes('Result: update the existing one'));
+
+  const existing = await dsPrompt({ ...DS_REQUEST, target: 'existing' });
+  assert.ok(
+    existing.includes(
+      `\nResult: update the existing one — our current Popover changes in place and keeps its public API. On the board: the file it changes, its call sites (census), every API change as "kept" or "breaking — needs the designer's OK".\n\nWhat I want:\n`
+    )
+  );
+  assert.equal(existing.match(/^Result: /gm)?.length, 1);
+  // The Figma half is the same: the v2 is still built beside the designer's component.
+  const strip = (p: string) => p.split('\n').filter((l) => !l.startsWith('Result: ')).join('\n');
+  assert.equal(strip(existing), strip(v2));
 });

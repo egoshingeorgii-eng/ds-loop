@@ -6,7 +6,7 @@ line points at a node (the source, the v2, a reference), make the phrase a
 hyperlink to it (`setRangeHyperlink(start, end, { type: 'NODE', value: id })`)
 instead of naming it by id.
 
-## Content — six cards, in this order
+## Content — six cards, in this order (seven with `Result: update the existing one`)
 
 1. **Header** — title `<sourceName> · v2 — plan`; one line: "Structure:
    <base label> <version> · Look: <repo component path | your component> ·
@@ -46,6 +46,14 @@ instead of naming it by id.
    that matter, each with what it means for the v2. Practices checked:
    the repo's own UI guidelines (if it has any), WAI-ARIA APG (name the APG rule you relied on, e.g.
    "tooltip: no focusable content; opens on hover and focus; Esc closes").
+7. **Callers and API** — only when the prompt says `Result: update the
+   existing one` (`plan.md` step 9a). One line: "Changes
+   `<ours path>` in place · <N> call sites in <apps>". Then one line per API
+   item: "**`<id>`** — kept · <how> · <n> sites" (`**TooltipContent.delayDuration**
+   — kept · adapter to the base's \`delay\` · 41 sites`) or "**B<n> ·
+   `<id>`** — breaking, needs your OK · <what callers must change> · <n>
+   sites (<one file>) → <recommended answer>". Nothing changes for callers →
+   "The API stays as it is: callers need no change."
 
 ## Layout — `H.board` draws it
 

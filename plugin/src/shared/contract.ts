@@ -108,6 +108,15 @@ export interface Reference {
 export type RequestLook = 'repo' | 'designer';
 export const REQUEST_LOOKS: readonly RequestLook[] = ['repo', 'designer'];
 
+/**
+ * What the code run produces (CONTRACT §4a): `v2` — a new `<Type>V2` next to
+ * the old component, callers untouched (the default, and what a record
+ * without the field means); `existing` — the old component changed in place
+ * on a branch, its public API kept, its callers checked.
+ */
+export type RequestTarget = 'v2' | 'existing';
+export const REQUEST_TARGETS: readonly RequestTarget[] = ['v2', 'existing'];
+
 /** What the designer asked for — on their component, key `request` (CONTRACT §4a). */
 export interface RequestRecord {
   readonly v: 1;
@@ -115,12 +124,18 @@ export interface RequestRecord {
   readonly references: readonly Reference[];
   /** Absent in records saved before 2026-12-08 → `repo`. */
   readonly look?: RequestLook;
+  /** Absent in records saved before 2026-12-08 (wave 2) → `v2`. */
+  readonly target?: RequestTarget;
   readonly updatedAt: string;
 }
 
 /** The record's look, `repo` when it has none. */
 export const lookOf = (r: { readonly look?: RequestLook } | undefined): RequestLook =>
   r?.look === 'designer' ? 'designer' : 'repo';
+
+/** The record's target, `v2` when it has none. */
+export const targetOf = (r: { readonly target?: RequestTarget } | undefined): RequestTarget =>
+  r?.target === 'existing' ? 'existing' : 'v2';
 
 const isReference = (x: unknown): x is Reference => {
   if (typeof x !== 'object' || x === null) return false;
@@ -140,6 +155,7 @@ export function readRequestRecord(value: unknown): RequestRecord | undefined {
     references: refs.map((r) => ({ nodeId: r.nodeId, name: r.name, takeOnly: r.takeOnly ?? '' })),
     // Unknown values (a newer plugin's) read as the default rather than failing the whole record.
     look: lookOf({ look: v.look as RequestLook | undefined }),
+    target: targetOf({ target: v.target as RequestTarget | undefined }),
     updatedAt: typeof v.updatedAt === 'string' ? v.updatedAt : '',
   };
 }
@@ -148,6 +164,7 @@ export function buildRequest(
   text: string,
   references: readonly Reference[],
   look: RequestLook = 'repo',
+  target: RequestTarget = 'v2',
   now: Date = new Date()
 ): RequestRecord {
   return {
@@ -155,6 +172,7 @@ export function buildRequest(
     text: text.trim(),
     references: references.map((r) => ({ nodeId: r.nodeId, name: r.name, takeOnly: r.takeOnly.trim() })),
     look,
+    target,
     updatedAt: now.toISOString(),
   };
 }

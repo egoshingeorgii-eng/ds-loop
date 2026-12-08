@@ -388,6 +388,7 @@ What the designer asked for, written by the plugin as they write it (and on
     }
   ],
   "look": "designer",                       // optional: "repo" (default) | "designer"
+  "target": "existing",                     // optional: "v2" (default) | "existing"
   "updatedAt": "2026-11-21T12:00:00.000Z"
 }
 ```
@@ -401,6 +402,15 @@ What the designer asked for, written by the plugin as they write it (and on
   Two values only: `draft.look: "base"` (§3) is not a choice — the agent
   writes it when the repo has no such component. "What I want" still refines
   details either way ("keep my radius" under **Code**).
+- `target` (added 2026-12-08 with the update mode, still `v: 1`): what the code
+  run produces — the plugin's **Result** switch, **New v2** / **Update
+  existing**. `v2` = a new `<Type>V2` next to the old component, its callers
+  untouched (the default; a record without the field, or with a value the
+  reader doesn't know, means `v2`); `existing` = the old component changes in
+  place on branch `ds/<type-kebab>-update`, keeps its public API (exports,
+  props, refs) except breaks the designer OK'd on the plan board, and its
+  callers are checked. Either way the v2 in Figma is built the same and is
+  the spec; only the code target changes.
 - `references` may be empty. A reference is any node on any page of the same
   file; the agent reads it read-only (screenshot + layer tree). The designer's
   own other variants count too.
@@ -438,6 +448,9 @@ Base sources (starting points; list the version's real files before reading):
 Look: {{one of, from request.look (§4a):}}
   the code's — keep our repo's current look (the base's if the repo has none); the designer's values only where "What I want" asks.
   the designer's — keep "{{sourceName}}" as drawn (spacing, radius, colours, type); the code changes to match.
+Result: {{one of, from request.target (§4a), right under the Look line:}}
+  a new v2 next to it — {{Type}}V2 beside our current {{type}}; its callers stay as they are.
+  update the existing one — our current {{type}} changes in place and keeps its public API. On the board: the file it changes, its call sites (census), every API change as "kept" or "breaking — needs the designer's OK".
 
 What I want:
 {{request.text, verbatim; "—" when empty}}
@@ -493,6 +506,7 @@ What I want:
 References:
 —                                                     // none in this form yet
                                                       // no "Look:" line: there is no designer's look to keep
+                                                      // no "Result:" line: nothing in the repo to update
 
 Do:
 1. Read the base (parts, props) at the lockfile version, and our repo's current {{type}} in {{componentsPath}} if there is one (its look).
@@ -551,6 +565,9 @@ Mapping table on the v2 (Figma → code · source — note):
 Look: {{one of, from the latest request.look (§4a):}}
   the code's — keep our component's current classes; change only what the "styling" rows ask.
   the designer's — the v2 carries the designer's look; the "styling" rows change our component's classes to match.
+Result: {{one of, from the latest request.target (§4a):}}
+  a new v2 next to it — {{Type}}V2 beside our current {{type}}; leave the old one and its callers alone.
+  update the existing one — change our current {{type}} in place on branch ds/{{type-kebab}}-update; keep its exports and props except the breaks the designer OK'd on the plan board; check every caller.
 
 What I want (latest):
 {{request.text, verbatim; "—" when empty}}

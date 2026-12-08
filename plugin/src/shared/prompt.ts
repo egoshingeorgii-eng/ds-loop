@@ -1,7 +1,8 @@
 // "Prompt: plan" and "Prompt: code" (CONTRACT §5): the text the designer copies to their agent.
 // Pure: everything it needs comes in as arguments, so it is snapshot-tested.
 import type { BaseSpec, SourceRef } from './baseSpec.ts';
-import { lookOf, type ProjectProfile, type RequestRecord } from './contract.ts';
+import { kebab, pascal } from './catalog.ts';
+import { lookOf, targetOf, type ProjectProfile, type RequestRecord } from './contract.ts';
 import { componentsPathOf, pickedPackages } from './profile.ts';
 import { CDN, RESOLVE_API } from './readBase.ts';
 import type { RowLine } from './draft.ts';
@@ -153,6 +154,24 @@ export function codeLookLine(request: RequestRecord): string {
     : `Look: the code's — keep our component's current classes; change only what the "styling" rows ask.`;
 }
 
+/**
+ * The plan prompt's "Result:" line (CONTRACT §4a `request.target`): what the
+ * code run will produce, so the plan lists the API changes and call sites
+ * only when the existing component is the one that changes.
+ */
+export function planResultLine(request: RequestRecord, type: string): string {
+  return targetOf(request) === 'existing'
+    ? `Result: update the existing one — our current ${type} changes in place and keeps its public API. On the board: the file it changes, its call sites (census), every API change as "kept" or "breaking — needs the designer's OK".`
+    : `Result: a new v2 next to it — ${pascal(type)}V2 beside our current ${type}; its callers stay as they are.`;
+}
+
+/** The code prompt's "Result:" line: where the code goes and what must not change. */
+export function codeResultLine(request: RequestRecord, type: string): string {
+  return targetOf(request) === 'existing'
+    ? `Result: update the existing one — change our current ${type} in place on branch ds/${kebab(type)}-update; keep its exports and props except the breaks the designer OK'd on the plan board; check every caller.`
+    : `Result: a new v2 next to it — ${pascal(type)}V2 beside our current ${type}; leave the old one and its callers alone.`;
+}
+
 // ---------- the prompt ----------
 
 const EXACT = /^\d+\.\d+\.\d+(-[\w.]+)?$/;
@@ -212,6 +231,7 @@ export function buildPlanPrompt(input: PlanPromptInput): string {
     ...(spec?.notes ?? []).map((n) => `Note: ${n}`),
     '',
     planLookLine(request, source.name),
+    planResultLine(request, type),
     '',
     'What I want:',
     request.text.trim() === '' ? '—' : request.text.trim(),
@@ -402,6 +422,7 @@ export function buildCodePrompt(input: CodePromptInput): string {
     ...(rows === undefined || rows.length === 0 ? ['—'] : rows.map(mappingLine)),
     '',
     codeLookLine(request),
+    codeResultLine(request, type),
     '',
     'What I want (latest):',
     request.text.trim() === '' ? '—' : request.text.trim(),

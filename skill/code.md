@@ -65,6 +65,7 @@ The prompt (CONTRACT §5 "Prompt: code"):
 | `Base: <label> (<packages>); components live in <path or —>` | packages, `componentsPath` |
 | `Version: …` | the version the plan read — a hint only |
 | `Mapping table on the v2 …:` `- <figma> → <code> · <source>[ — <note>]` | rows as the plugin saw them |
+| `Result:` | `a new v2` (no line = an older plugin → the same) or `update the existing one` → also follow [Update the existing one](#update-the-existing-one) |
 | `What I want (latest):` | the request, verbatim |
 | `References:` | links, "take only X" |
 | `Layout rules from the v2's auto layout …` | a summary to check against; `Root` = variant root |
@@ -91,7 +92,8 @@ lacks.
 button was pressed). Compare and report differences:
 - rows: work from `mapping.rows` on the v2; prompt-only rows are dropped,
   v2-only rows used;
-- request: `request.text` is the latest;
+- request: `request.text` is the latest; `request.target` (CONTRACT §4a) wins
+  over the prompt's `Result:` line;
 - base and version: `profile` / `draft.base`; the exact version is
   re-resolved from the lockfile on the branch you write on (step 3), never
   copied;
@@ -116,7 +118,8 @@ and uncommitted work goes with them.
 1. `git status --short` and the current branch. Uncommitted
    changes → stop and ask (they belong to an earlier component); never
    stash or discard them yourself.
-2. Branch `ds/<type-kebab>-v2`: exists → `git checkout` it; else
+2. Branch `ds/<type-kebab>-v2` (`ds/<type-kebab>-update` with `Result:
+   update the existing one`): exists → `git checkout` it; else
    `git checkout -b ds/<type-kebab>-v2 <start>`, where `<start>` is
    `ds/base` when it exists (see below), else `origin/main`. A branch checked
    out in another folder can't be switched to here — say so and ask.
@@ -194,7 +197,8 @@ lockfile version, an extension you will write, or classes.
 
 ## 4. Write the component
 
-**File and names.** The old component stays for its callers; the new one sits
+**File and names** (with `Result: update the existing one`, see
+[that section](#update-the-existing-one) instead). The old component stays for its callers; the new one sits
 next to it with a `V2` suffix (`SelectV2`, `PopoverV2`): `<Type>V2.tsx` in the
 old one's folder (`base/TooltipV2.tsx`), parts `<Type>V2<Part>`
 (`TooltipV2Content`), `data-slot` `<type>-v2-<part>`. Export from
@@ -275,7 +279,9 @@ A `gap` whose question was answered (board, "What I want", chat) follows the
 answer; an unanswered one → ask (step 1), or write the recommended answer and
 say so in the report.
 
-**Callers of the old component — say, don't migrate.** Write the difference
+**Callers of the old component — say, don't migrate** (`Result: update the
+existing one` → the API stays, approved breaks are migrated: [that
+section](#update-the-existing-one)). Write the difference
 (`TooltipContent` → `TooltipV2Content`; `delayDuration` → `delay`; `asChild`
 → `render`; `sideOffset` 0 → <new>). Leave callers and the old file alone
 unless asked.
@@ -484,6 +490,85 @@ One short message, in the designer's language:
 Then ask for the next step: commit on this branch (with OK), change
 something, or swap an in-context place.
 
+## Update the existing one
+
+Only when the prompt says `Result: update the existing one` (the plugin's
+**Result: Update existing**, `request.target: "existing"`, CONTRACT §4a). The
+v2 in Figma is still the spec and the plan board still holds the decisions;
+only the code target changes: **our current component, changed in place, its
+public API kept.** Steps 0–9 hold, with these changes.
+
+**Branch (step 2).** `ds/<type-kebab>-update`, from the same `<start>`
+(`ds/base` or `origin/main`). `REF` = the commit it started from (`git
+merge-base HEAD <start>`); every check below compares against `REF`.
+
+**What may break — the board decides.** The plan board's **Callers and API**
+card (`plan.md` step 9a) lists every API item as `kept` or `B<n> · breaking`.
+A breaking item is approved only when the designer said OK — on the board,
+in "What I want" or in chat; the answer is the designer's own words, quoted in
+the report. Unanswered → keep the old API with an adapter and say so; never
+break unasked. No such card (the plan ran with `a new v2`) → list the items
+yourself the same way (`api-surface.mjs surface` at `REF` against the
+mapping), post them in chat and wait for the OK before writing.
+
+**Write (step 4), instead of "File and names":**
+- Edit ours in place: the same file, export names, prop names and types,
+  `data-slot` values (tests and app CSS select them), ref element. No `V2`
+  anywhere; the JSDoc header names the v2 it now follows ("<Type> (Figma
+  `<v2 name>`, <node id>)").
+- A base swap (ours on Radix, the v2 on Base UI) or a renamed base prop →
+  an adapter on our wrapper: it still takes `delayDuration` and passes
+  `delay`; `asChild` maps to `render` where the base allows it. A removed
+  export the board kept → an alias.
+- `extension` rows → **optional** props (a new required prop is a break).
+- Approved breaks only: migrate every call site the census lists
+  (`~/Documents/GitHub/ds-loop/.cache/raw/census-<type>-files.json`, files
+  per export; wrappers from the digest). Mechanical edits only; a site that
+  needs judgement → leave it, list it, ask.
+- Storybook (step 5): update the component's existing page in place (title
+  unchanged, the Figma link → the v2, add the **In context** blocks); no page
+  yet → a new one per step 5 titled `<Group>/<Name>`, no "v2".
+
+**Check, before the report** (after step 7's format and lint):
+1. **tsc for the whole repo** — every package that imports the components
+   package (census importers), with the repo's own command (`nx run-many -t
+   typecheck`, `pnpm -r typecheck`, or `tsc --noEmit -p` per app; once, in the
+   background). An error in a caller about our names → the API was not kept:
+   fix the component (or migrate, when that break is approved). An error not
+   about our component is not yours — name it.
+2. **API diff** — empty, or exactly the approved breaks:
+
+   ```bash
+   node ~/Documents/GitHub/ds-loop/tools/api-surface.mjs diff --repo . --file <ours path> --ref <REF> \
+     --allow <id of each approved break> …
+   ```
+
+   Exit 0 → quote its `result:` line. Exit 1 → a break nobody approved: fix
+   the code; never add an `--allow` the designer did not OK. A `!` line
+   (approved but not made) → say why it was not needed. `note` lines (an
+   added optional prop, a changed default) go in the report as they are.
+3. **The component's own tests**, if the repo has them — once.
+
+**States (step 5a).** Re-verify every row against the updated file, not the
+old one: a row `ok` before stays `ok` only if its class, attribute or base
+part is still there. `codeFrom` = `repo:<ours path>`; `verified {commit, at}`
+after the commit on `ds/<type-kebab>-update`, as in step 5a.
+
+**Code Connect (step 8).** Update the existing template of ours (step 3's
+`find`: the file whose `source=` is ours) instead of creating
+`<Type>V2.figma.ts`: run `template` with `--component <Type> --source <ours
+path> --out <that file>`, keep its `url=` (the library component designs use
+today) and what still holds of its example, then step 8's `check` and preview.
+No template yet → one next to ours, `url` = the v2, with a report line "point
+it at the library component once the v2 replaces it". **Preview only, never
+publish** — step 8.6 holds.
+
+**Report (step 9)** adds: the branch and `REF`; the API diff's `result:` line
+and each approved break with the designer's OK quoted; the tsc command and its
+last line; callers migrated (files) or "none — the API is kept"; the
+Storybook page updated or created. Item 8 ("for callers of the old
+component") becomes "callers: no change needed" or the list of migrated files.
+
 ## Plugin data missing
 
 - No `draft` / `mapping`, or readback fails → don't write code from the
@@ -511,4 +596,6 @@ hover card), or a named reference library — and wait.
 - `components.json` says `default` → the registry style is `base-nova`; no
   `shadcn add` with `default`.
 - The old component is not the base: an old Tooltip may be Radix while the
-  v2 is Base UI. Don't "upgrade" the old file in place.
+  v2 is Base UI. Don't "upgrade" the old file in place — unless the prompt
+  says `Result: update the existing one`, and then with adapters for the
+  renamed props ([Update the existing one](#update-the-existing-one)).

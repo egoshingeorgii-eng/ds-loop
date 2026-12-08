@@ -44,6 +44,10 @@ Outside Figma, a plan run makes one Bash call: `../tools/gather.mjs` (versions, 
 ours, census as one digest — `plan.md` step 1). A code run reads the
 product's Code Connect to find ours and ends by writing a `.figma.ts` from
 the mapping, through `../tools/code-connect.mjs` (`code.md` steps 3 and 8).
+With `Result: update the existing one`, both halves also use
+`../tools/api-surface.mjs`: the plan lists ours' API (`plan.md` step 9a), the
+code run diffs it against where its branch started (`code.md` "Update the
+existing one").
 
 Files next to this one, read when a step points at them:
 `reading-sources.md` (base sources, Tailwind → numbers), `code-census.md`,

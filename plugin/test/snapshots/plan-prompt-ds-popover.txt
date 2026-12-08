@@ -15,6 +15,7 @@ Base sources (starting points; list the version's real files before reading):
 - https://data.jsdelivr.com/v1/packages/npm/@base-ui/react@1.9.0?structure=flat
 
 Look: the code's — keep our repo's current look (the base's if the repo has none); the designer's values only where "What I want" asks.
+Result: a new v2 next to it — PopoverV2 beside our current Popover; its callers stay as they are.
 
 What I want:
 Keep my spacing. Close button in the header, top right. Density=Compact — decide if it should stay a popover.

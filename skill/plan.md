@@ -146,7 +146,8 @@ reply.
 Take: file key (`File:`), `sourceNodeId` (also in `Link:`), source name, page,
 `type`, base label and packages, `componentsPath`, version range, source URLs,
 **Look** (`the code's` | `the designer's`; no line = an older plugin →
-`the code's`), **What I want** (verbatim), **References** (links, each with an
+`the code's`), **Result** (`a new v2` | `update the existing one`; no line =
+an older plugin → `a new v2`), **What I want** (verbatim), **References** (links, each with an
 optional "take only X"). `—` = the plugin had no value.
 
 Then **one Bash call** from the repo root — this replaces the lockfile grep,
@@ -525,12 +526,59 @@ the raw census file lists every site; read at most one file, no new greps.
 Done when every app that depends on `componentsPath` has a count and each
 finding is "covered" or a board line.
 
+### 9a. Update the existing one — only with `Result: update the existing one`
+
+The designer chose **Result: Update existing** in the plugin
+(`request.target: "existing"`, CONTRACT §4a): the code run will change ours
+in place instead of writing `<Type>V2` next to it. The v2 in Figma is built
+exactly as above and stays the spec; this step adds what callers need to know.
+
+1. **The file** — ours from the digest ("Ours" path). No component of this
+   type in the repo → nothing to update: say so on the board and in the reply;
+   the code run writes a new one as for `a new v2`.
+2. **Its API today** — one call, same ref as gather:
+
+   ```bash
+   node ~/Documents/GitHub/ds-loop/tools/api-surface.mjs surface --repo . --file <ours path> --ref origin/main
+   ```
+
+   Every export, its props (with destructured defaults and the types it
+   extends), its ref.
+3. **What the v2 changes in it** — walk the mapping against that list. Each
+   export, prop, callback, ref or default the v2 renames, removes, retypes or
+   adds is one item, named by the id the code run's check uses: `Export` or
+   `Export.prop` (`TooltipContent.sideOffset`, `TooltipContent.ref`). Each is
+   - **kept** — unchanged, added as optional, or kept by an adapter: our
+     wrapper still takes `delayDuration` and passes it to the base as
+     `delay`; the old export stays as an alias. Prefer this whenever the
+     adapter is a line or two;
+   - **breaking — needs your OK** — callers must change: a prop or export
+     removed or renamed with no adapter, a callback with another signature, a
+     ref to another element, a new required prop, a default the census shows
+     callers rely on (`sideOffset` passed at 0 sites, so 4 → 8 moves all of
+     them).
+   A base swap (ours on Radix, the profile on Base UI) renames many props:
+   each is its own item, most kept by an adapter.
+4. **Call sites** per item, from the census: `raw/census-<type>-files.json`
+   in the gather cache lists the files per export with counts — the count and
+   up to three files per item; the digest's per-app totals for the whole
+   component. Wrappers (digest `wrappers:`) count as call sites.
+5. **Board** — the **Callers and API** card ([`plan-board.md`](plan-board.md)
+   card 7): the file, the call sites, then one line per item. Breaking items
+   are numbered `B1…`, each with your recommended answer (usually "keep it
+   with an adapter"); the designer answers on the board or in chat. Never
+   mark `kept` what no adapter keeps.
+
+Done when every API difference has a line with its id, kept or breaking, and
+its call-site count — or the board says there is nothing to update.
+
 ### 10. The plan board — `H.board`
 
 Content per [`plan-board.md`](plan-board.md): Header, **Decisions made —
 change if you disagree** (each with a one-line why), What changed and why,
 **States** (`H.statesCard(states)` — the record from step 8, not retyped),
-Questions (few), What's in the code. One `H.board(…)` call — in the build
+Questions (few), What's in the code, and **Callers and API** with `Result:
+update the existing one` (step 9a). One `H.board(…)` call — in the build
 script when the census is ready, else its own script. Then
 `H.set(board, 'board', …)` and `H.patch(v2, 'draft', { boardNodeId })`.
 
@@ -556,8 +604,10 @@ Short, in the designer's language: links to the v2 and the board
 (`https://www.figma.com/design/<fileKey>/?node-id=<id with ->`); the table,
 one line per row (`Content → Tooltip.Popup`); the decisions, one line each
 with the why, "change if you disagree"; the states in one line (`12 states:
-9 in Figma, 2 gaps → Q1–Q2, 3 keys n/a`); questions, numbered (the States
-card's after the board's); which caches were reused.
+9 in Figma, 2 gaps → Q1–Q2, 3 keys n/a`); with `Result: update the
+existing one`, one line for the file and its API (`tooltip.tsx · 214 call
+sites · 9 kept, 2 breaking → B1–B2`); questions, numbered (the States card's
+after the board's, then `B1…`); which caches were reused.
 
 ## New from the base (no source)
 

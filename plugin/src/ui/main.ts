@@ -7,11 +7,13 @@ import {
   buildRequest,
   CONTRACT_VERSION,
   lookOf,
+  targetOf,
   type BaseId,
   type DecidedHow,
   type ProjectProfile,
   type Reference,
   type RequestLook,
+  type RequestTarget,
   type RequestRecord,
   type TypeHow,
 } from '../shared/contract.ts';
@@ -64,6 +66,7 @@ interface DraftRequest {
   text: string;
   references: Reference[];
   look: RequestLook;
+  target: RequestTarget;
 }
 
 interface State {
@@ -238,6 +241,7 @@ function seedRequest(sel: SelectionInfo) {
     text: sel.request?.text ?? '',
     references: [...(sel.request?.references ?? [])],
     look: lookOf(sel.request),
+    target: targetOf(sel.request),
   });
 }
 
@@ -263,13 +267,13 @@ function flushSave() {
   pendingSave = undefined;
   const r = nodeId === undefined ? undefined : state.requests.get(nodeId);
   if (nodeId === undefined || r === undefined) return;
-  send({ type: 'save-request', nodeId, record: buildRequest(r.text, r.references, r.look) });
+  send({ type: 'save-request', nodeId, record: buildRequest(r.text, r.references, r.look, r.target) });
 }
 
 function requestFor(nodeId: string): DraftRequest {
   let r = state.requests.get(nodeId);
   if (r === undefined) {
-    r = { text: '', references: [], look: 'repo' };
+    r = { text: '', references: [], look: 'repo', target: 'v2' };
     state.requests.set(nodeId, r);
   }
   return r;
@@ -418,7 +422,9 @@ function render() {
       ? `[data-field="${active.dataset.field}"]${active.dataset.index ? `[data-index="${active.dataset.index}"]` : ''}`
       : active instanceof HTMLElement && active.dataset.action === 'set-look'
         ? `[data-action="set-look"][data-look="${active.dataset.look ?? ''}"]`
-        : undefined;
+        : active instanceof HTMLElement && active.dataset.action === 'set-target'
+          ? `[data-action="set-target"][data-target="${active.dataset.target ?? ''}"]`
+          : undefined;
   const caret =
     active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement
       ? [active.selectionStart, active.selectionEnd] as const
@@ -847,6 +853,7 @@ function renderRequest(sel: ComponentSel): string {
       placeholder="e.g. Keep my spacing. Add a close button in the header. Should the Compact density stay a popover?">${esc(r.text)}</textarea>
     <p class="caption">In your own words, any language. The agent rebuilds ${esc(sel.name)} from the base and follows this.</p>
     ${renderLook(r.look)}
+    ${renderTarget(r.target)}
     <div class="refs">
       <div class="sub-head"><span class="label">References</span><span class="caption">${r.references.length > 0 ? r.references.length : 'Optional'}</span></div>
       ${refs ? `<ul class="ref-list">${refs}</ul>` : '<p class="caption">Frames to learn from: your other variants, a pasted screenshot of another product.</p>'}
@@ -871,6 +878,31 @@ function renderLook(look: RequestLook): string {
     <div class="look-row">
       <span class="label" id="look-label">Keep the look of</span>
       <div class="seg" role="group" aria-labelledby="look-label">${buttons}</div>
+    </div>
+    <p class="caption">${esc(on?.caption ?? '')}</p>
+  </div>`;
+}
+
+const TARGET_OPTIONS: readonly { readonly target: RequestTarget; readonly label: string; readonly caption: string }[] = [
+  { target: 'v2', label: 'New v2', caption: 'The code gets a new v2 next to the current component. Nothing that uses the old one changes.' },
+  {
+    target: 'existing',
+    label: 'Update existing',
+    caption: 'The current component changes in place and keeps its API. The plan lists every place that uses it; a breaking change waits for your OK.',
+  },
+];
+
+/** What the code run produces (CONTRACT §4a `request.target`): a new v2 by default. */
+function renderTarget(target: RequestTarget): string {
+  const on = TARGET_OPTIONS.find((o) => o.target === target) ?? TARGET_OPTIONS[0];
+  const buttons = TARGET_OPTIONS.map(
+    (o) =>
+      `<button class="seg-btn" data-action="set-target" data-target="${o.target}" aria-pressed="${o.target === target}">${esc(o.label)}</button>`
+  ).join('');
+  return `<div class="look target">
+    <div class="look-row">
+      <span class="label" id="target-label">Result</span>
+      <div class="seg" role="group" aria-labelledby="target-label">${buttons}</div>
     </div>
     <p class="caption">${esc(on?.caption ?? '')}</p>
   </div>`;
@@ -1348,7 +1380,7 @@ function copyAndShow(kind: PromptKind, forNode: string, text: string) {
 /** The latest request, saved on the component now (a pending typing save is folded in). */
 function saveRequestNow(nodeId: string): RequestRecord {
   const r = requestFor(nodeId);
-  const request = buildRequest(r.text, r.references, r.look);
+  const request = buildRequest(r.text, r.references, r.look, r.target);
   if (pendingSave === nodeId) {
     if (saveTimer !== undefined) clearTimeout(saveTimer);
     saveTimer = undefined;
@@ -1634,6 +1666,17 @@ app.addEventListener('click', (e) => {
       const r = requestFor(sel.nodeId);
       if (r.look === look) return;
       r.look = look;
+      scheduleSave(sel.nodeId, 0);
+      render();
+      return;
+    }
+    case 'set-target': {
+      const sel = state.selection;
+      const target = el.dataset.target;
+      if (sel.kind !== 'component' || (target !== 'v2' && target !== 'existing')) return;
+      const r = requestFor(sel.nodeId);
+      if (r.target === target) return;
+      r.target = target;
       scheduleSave(sel.nodeId, 0);
       render();
       return;
