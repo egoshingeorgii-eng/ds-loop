@@ -33,8 +33,11 @@ instead of naming it by id.
    Code · Storybook** grouped *States* / *Content* / *Keyboard*: each state
    with its source (`hover · repo`), the Figma cell as the property value or
    layer that draws it (`State = Hover`), `n/a` for keys, **gap** with its
-   question number; then the card's own questions (`Q1 …`) — gaps the
-   product's conventions could not settle. The code run refreshes only this
+   question number; then the card's own questions (`Q3 …`) — gaps the
+   product's conventions could not settle. Their ids continue the numbering of
+   card 5's questions (two there → the first here is `q3`), and the card
+   labels each by the number in its id, so no two questions share a number.
+   The code run refreshes only this
    card (`H.board({ node, keep: true, cards: [H.statesCard(states)] })`).
 5. **Questions** — only genuine forks: product meaning, or the designer's
    inputs contradicting each other. Numbered, each answerable in one word or

@@ -58,7 +58,7 @@ when its hash matches):
 
 <!-- prelude -->
 ```js
-const d=JSON.parse(figma.root.getSharedPluginData('ds_loop','helpers')||'{}');if(d.version!=='h978aee')return{needInstall:d.version||null};const s=d.src||'';let h=2166136261;for(let i=0;i<s.length;i++)h=Math.imul(h^s.charCodeAt(i),16777619);if(h>>>0!==4225982541)return{needInstall:d.version,tampered:true};const H=new Function(s+';return __dsl')()(figma);
+const d=JSON.parse(figma.root.getSharedPluginData('ds_loop','helpers')||'{}');if(d.version!=='h5607bc')return{needInstall:d.version||null};const s=d.src||'';let h=2166136261;for(let i=0;i<s.length;i++)h=Math.imul(h^s.charCodeAt(i),16777619);if(h>>>0!==1531626240)return{needInstall:d.version,tampered:true};const H=new Function(s+';return __dsl')()(figma);
 ```
 
 The first call of a run is a read that starts with the prelude. It returns
@@ -405,7 +405,10 @@ A gap the product's conventions settle (the repo's focus ring, its disabled
 opacity) is drawn that way, not asked. Only a gap whose look or meaning
 nothing in the repo or base decides becomes a question in `states.questions`
 (one line, recommended answer after the arrow), and its cell points at it
-(`q`). Keep the list short: ~8–16 rows.
+(`q`). The ids **continue the board's numbering**: the board's own Questions
+card (step 10) already uses 1, 2…, so with two board questions the first
+states question is `q3` and the card shows `Q3` — the card labels a question
+by the number in its id. Keep the list short: ~8–16 rows.
 
 ### 6. Place (inside the build script)
 
@@ -636,10 +639,10 @@ Short, in the designer's language: links to the v2 and the board
 (`https://www.figma.com/design/<fileKey>/?node-id=<id with ->`); the table,
 one line per row (`Content → Tooltip.Popup`); the decisions, one line each
 with the why, "change if you disagree"; the states in one line (`12 states:
-9 in Figma, 2 gaps → Q1–Q2, 3 keys n/a`); with `Result: update the
+9 in Figma, 2 gaps → Q3–Q4, 3 keys n/a`); with `Result: update the
 existing one`, one line for the file and its API (`tooltip.tsx · 214 call
 sites · 9 kept, 2 breaking → B1–B2`); questions, numbered (the States card's
-after the board's, then `B1…`); which caches were reused.
+continue the board's numbers — `q3` shows as Q3 — then `B1…`); which caches were reused.
 
 ## New from the base (no source)
 

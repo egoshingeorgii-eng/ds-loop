@@ -385,6 +385,9 @@
     const stored = parseStored(only.getSharedPluginData(NAMESPACE, Keys.type));
     const request = readRequestRecord(parseStored(only.getSharedPluginData(NAMESPACE, Keys.request)));
     const draft = readDraftRecord(only.getSharedPluginData(NAMESPACE, Keys.draft));
+    const draftSource = draft && draft.sourceNodeId !== "" && draft.sourceNodeId !== only.id ? draft : void 0;
+    const sourceNode = draftSource ? await figma.getNodeByIdAsync(draftSource.sourceNodeId) : null;
+    const sourceRequest = sourceNode ? readRequestRecord(parseStored(sourceNode.getSharedPluginData(NAMESPACE, Keys.request))) : void 0;
     return {
       kind: "component",
       nodeId: only.id,
@@ -397,7 +400,7 @@
       request,
       // A component built new from the base (sourceNodeId "") is the designer's own from now on.
       // A v2 record on the component itself (sourceNodeId = its own id) is not a v2: findDraft reports "same".
-      draftOf: draft && draft.sourceNodeId !== "" && draft.sourceNodeId !== only.id ? { nodeId: draft.sourceNodeId, name: draft.sourceName || "the component" } : void 0
+      draftOf: draftSource ? { nodeId: draftSource.sourceNodeId, name: draftSource.sourceName || "the component", request: sourceRequest } : void 0
     };
   }
   async function boardAround(node) {

@@ -36,7 +36,8 @@ export type SelectionInfo =
       /** The last "What I want" + references copied for this component (CONTRACT §4a). */
       readonly request: RequestRecord | undefined;
       /** Set when the selection is itself a v2: whose v2 it is. */
-      readonly draftOf: { readonly nodeId: string; readonly name: string } | undefined;
+      /** `request`: the source's saved "What I want", so the v2's screen can build the code prompt from it. */
+      readonly draftOf: { readonly nodeId: string; readonly name: string; readonly request: RequestRecord | undefined } | undefined;
     }
   /** A plan board (frame with `board` data) is selected. */
   | {

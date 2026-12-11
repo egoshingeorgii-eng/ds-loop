@@ -236,12 +236,15 @@ function sameSubject(a: SelectionInfo, b: SelectionInfo): boolean {
 
 /** First time a component is seen: start its request from what was copied last time. */
 function seedRequest(sel: SelectionInfo) {
-  if (sel.kind !== 'component' || sel.draftOf || state.requests.has(sel.nodeId)) return;
-  state.requests.set(sel.nodeId, {
-    text: sel.request?.text ?? '',
-    references: [...(sel.request?.references ?? [])],
-    look: lookOf(sel.request),
-    target: targetOf(sel.request),
+  if (sel.kind !== 'component') return;
+  // A v2 is selected: its source's request is what the code prompt is built from.
+  const owner = sel.draftOf ? { nodeId: sel.draftOf.nodeId, request: sel.draftOf.request } : sel;
+  if (state.requests.has(owner.nodeId)) return;
+  state.requests.set(owner.nodeId, {
+    text: owner.request?.text ?? '',
+    references: [...(owner.request?.references ?? [])],
+    look: lookOf(owner.request),
+    target: targetOf(owner.request),
   });
 }
 
@@ -813,8 +816,8 @@ function renderDraftSection(sel: ComponentSel): string {
 }
 
 /** Why "Copy code prompt" can't be used yet; undefined when it can. */
-function codeBlocker(sel: ComponentSel): string | undefined {
-  const lookup = lookupFor(sel.nodeId);
+function codeBlocker(sourceNodeId: string): string | undefined {
+  const lookup = lookupFor(sourceNodeId);
   if (lookup?.kind === 'newer') return 'Update the plugin to read this v2.';
   if (lookup?.kind === 'same') return 'The v2 is your component itself: run the plan prompt again.';
   if (lookup?.kind !== 'found') return 'Run the plan prompt first.';
@@ -826,7 +829,7 @@ function codeBlocker(sel: ComponentSel): string | undefined {
 
 /** "Copy code prompt" — on the v2 card when there is a v2, a quiet line with the reason when not. */
 function codeStep(sel: ComponentSel): string {
-  const blocker = codeBlocker(sel);
+  const blocker = codeBlocker(sel.nodeId);
   const where = (state.profile && componentsPathOf(state.profile)) || 'the repo';
   const caption = blocker ?? `The agent writes it in ${where}, with a Storybook page.`;
   const button = `<button class="btn btn-secondary" data-action="copy-code-prompt" ${blocker === undefined ? '' : 'disabled'}>Copy code prompt</button>`;
@@ -970,6 +973,8 @@ function renderPromptBox(sel: { readonly nodeId: string }): string {
 function renderDraftSubject(sel: ComponentSel, of: { nodeId: string; name: string }): string {
   const lookup = lookupFor(of.nodeId);
   const mine = lookup?.kind === 'found' && lookup.nodeId === sel.nodeId ? lookup : undefined;
+  // The v2 is where the next step lives: the code prompt (it is built from the component this v2 belongs to).
+  const blocker = lookup === undefined ? 'Reading the v2…' : codeBlocker(of.nodeId);
   return `<div class="screen">
     <div class="subject">
       <div class="thumb"><span class="draft-icon">${ICON_DRAFT_READY}</span></div>
@@ -985,8 +990,13 @@ function renderDraftSubject(sel: ComponentSel, of: { nodeId: string; name: strin
     <section class="draft-card is-ready">
       ${mine ? tableDetails(mine, true) : '<p class="caption">Reading the table…</p>'}
     </section>
+    <p class="caption">To change it, select ${esc(of.name)}, say what you want and copy the plan prompt again.</p>
+    ${renderPromptBox({ nodeId: of.nodeId })}
   </div>
-  <div class="foot"><span class="hint">To change it, select ${esc(of.name)}, say what you want and copy the plan prompt again.</span></div>`;
+  <div class="foot">
+    <span class="hint">${esc(blocker ?? `The agent writes it in ${(state.profile && componentsPathOf(state.profile)) || 'the repo'}, with a Storybook page.`)}</span>
+    <button class="btn btn-primary" data-action="copy-code-prompt" ${blocker === undefined ? '' : 'disabled'}>Copy code prompt</button>
+  </div>`;
 }
 
 /** A plan board is selected: whose it is, and the way to the v2 and back. */
@@ -1006,7 +1016,7 @@ function renderBoardSubject(sel: BoardSel): string {
       ${v2 ? `<button class="btn btn-secondary" data-action="show-node" data-node="${esc(v2.nodeId)}">Show v2</button>` : ''}
     </div>
   </div>
-  <div class="foot"><span class="hint">Answer the questions in your agent’s chat, or in “What I want” on ${esc(sel.sourceName)}.</span></div>`;
+  <div class="foot"><span class="hint">Answer the questions in your agent’s chat. Then go back to ${esc(sel.sourceName)} and copy the code prompt.</span></div>`;
 }
 
 // ---------- Base panel ----------
@@ -1390,16 +1400,20 @@ function saveRequestNow(nodeId: string): RequestRecord {
   return request;
 }
 
+/** From the component, or from its v2 (then the source is `draftOf`). */
 function copyCodePrompt() {
   const sel = state.selection;
-  if (sel.kind !== 'component' || state.profile === undefined || codeBlocker(sel) !== undefined) return;
-  const lookup = lookupFor(sel.nodeId);
+  if (sel.kind !== 'component') return;
+  const sourceId = sel.draftOf?.nodeId ?? sel.nodeId;
+  const sourceName = sel.draftOf?.name ?? sel.name;
+  if (state.profile === undefined || codeBlocker(sourceId) !== undefined) return;
+  const lookup = lookupFor(sourceId);
   if (lookup?.kind !== 'found') return;
-  const request = saveRequestNow(sel.nodeId);
+  const request = saveRequestNow(sourceId);
   const text = buildCodePrompt({
     profile: state.profile,
     type: sel.stored?.type ?? lookup.draft.type,
-    source: { nodeId: sel.nodeId, name: sel.name },
+    source: { nodeId: sourceId, name: sourceName },
     fileKey: state.file.fileKey,
     v2: { nodeId: lookup.nodeId, name: lookup.name, resolvedVersion: lookup.draft.resolvedVersion, summary: state.draft?.v2Summary },
     board: lookup.board,
@@ -1407,7 +1421,7 @@ function copyCodePrompt() {
     request,
     layout: state.draft?.layout ?? [],
   });
-  copyAndShow('code', sel.nodeId, text);
+  copyAndShow('code', sourceId, text);
 }
 
 // ---------- actions ----------
@@ -1934,7 +1948,7 @@ function previewSelection(q: URLSearchParams): SelectionInfo {
   if (sel === 'section') return { kind: 'place', nodeId: '95:1', name: 'Notifications', nodeType: 'SECTION', page };
   if (sel === 'board') return { kind: 'board', nodeId: BOARD_ID, name: PREVIEW_BOARD.name, sourceNodeId: SRC_ID, sourceName: 'Popover' };
   if (sel === 'draft') {
-    return { kind: 'component', nodeId: V2_ID, name: PREVIEW_DRAFT.name, pageName: '04 · Overlays', shape: 'set', variantCount: 8, properties: [], stored: undefined, request: undefined, draftOf: { nodeId: SRC_ID, name: 'Popover' } };
+    return { kind: 'component', nodeId: V2_ID, name: PREVIEW_DRAFT.name, pageName: '04 · Overlays', shape: 'set', variantCount: 8, properties: [], stored: undefined, request: undefined, draftOf: { nodeId: SRC_ID, name: 'Popover', request: undefined } };
   }
   if (sel === 'toast') {
     return {

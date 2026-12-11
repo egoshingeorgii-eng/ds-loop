@@ -660,10 +660,13 @@ H.board = async (o) => {
 // kind, then the record's questions.
 H.statesCard = (st) => {
   const SRC = { base: 'base', apg: 'APG', figma: 'Figma', repo: 'repo' };
-  const qn = new Map((st.questions || []).map((q, i) => [q.id, i + 1]));
+  // A question is labelled by the number in its id (q3 → Q3), not by its position: the ids continue
+  // the board's own Questions card (1, 2…), so the two cards never both say "Q1".
+  const qlabel = (q) => { const m = /^q(\d+)$/i.exec(q.id); return m ? `Q${m[1]}` : String(q.id).toUpperCase(); };
+  const qn = new Map((st.questions || []).map((q) => [q.id, qlabel(q)]));
   const figmaCell = (c) => {
     if (!c) return '~—';
-    if (c.status === 'gap') return `**gap**${c.q && qn.has(c.q) ? ` → Q${qn.get(c.q)}` : ''}`;
+    if (c.status === 'gap') return `**gap**${c.q && qn.has(c.q) ? ` → ${qn.get(c.q)}` : ''}`;
     if (c.status === 'n/a') return `~n/a${c.ref ? ` — ${c.ref}` : ''}`;
     const what = c.property !== undefined
       ? (c.value === undefined ? c.property : `${c.property} = ${c.value === true ? 'on' : c.value === false ? 'off' : c.value}`)
@@ -672,7 +675,7 @@ H.statesCard = (st) => {
   };
   const other = (c, none) => {
     if (!c) return `~${none}`;
-    if (c.status === 'gap') return `**gap**${c.q && qn.has(c.q) ? ` → Q${qn.get(c.q)}` : ''}${c.ref ? ` — ${c.ref}` : ''}`;
+    if (c.status === 'gap') return `**gap**${c.q && qn.has(c.q) ? ` → ${qn.get(c.q)}` : ''}${c.ref ? ` — ${c.ref}` : ''}`;
     if (c.status === 'n/a') return `~n/a${c.ref ? ` — ${c.ref}` : ''}`;
     return c.ref || 'yes';
   };
@@ -693,7 +696,7 @@ H.statesCard = (st) => {
   const qs = st.questions || [];
   if (qs.length) {
     lines.push('**Questions**');
-    for (const [i, q] of qs.entries()) lines.push(`**Q${i + 1}** ${q.text}`);
+    for (const q of qs) lines.push(`**${qlabel(q)}** ${q.text}`);
   } else lines.push('~No open questions about states.');
   return { title: 'States', lines };
 };

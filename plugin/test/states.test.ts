@@ -159,6 +159,16 @@ test('statesCard: a table grouped by kind, gaps point at their question, questio
   assert.deepEqual(text.slice(1), ['**States**', '**Content**', '**Keyboard**', '**Questions**', '**Q1** A title longer than one line: wrap or truncate? → wrap']);
 });
 
+test('statesCard labels a question by the number in its id, so it continues the board\'s numbering', () => {
+  const st = planStates();
+  st.rows[4]!.figma = { status: 'gap', q: 'q3' };
+  st.questions = [{ id: 'q3', rows: ['s5'], text: 'A title longer than one line: wrap or truncate? → wrap' }];
+  const card = popoverFile().statesCard(st);
+  const cols = card.lines.filter((l): l is { cols: string[] } => typeof l === 'object' && !('head' in l && l.head));
+  assert.equal(cols[4]!.cols[1], '**gap** → Q3');
+  assert.equal(card.lines[card.lines.length - 1], '**Q3** A title longer than one line: wrap or truncate? → wrap');
+});
+
 test('statesCard after a code run says which commit it was checked on', () => {
   const card = popoverFile().statesCard({ ...planStates(), codeFrom: 'repo:packages/ui/src/components/PopoverV2.tsx', questions: [], verified: { commit: 'a1b2c3d4e5f6', at: '2026-03-04T10:00:00.000Z' } });
   assert.equal(card.lines[0], '~Code and Storybook checked on commit a1b2c3d4e, 2026-03-04 — packages/ui/src/components/PopoverV2.tsx.');
