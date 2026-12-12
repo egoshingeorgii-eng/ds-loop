@@ -17,6 +17,7 @@ Note: shadcn’s toast is Sonner: it wraps the third-party sonner package, not B
 
 Look: the code's — keep our repo's current look (the base's if the repo has none); the designer's values only where "What I want" asks.
 Result: a new v2 next to it — ToastV2 beside our current Toast; its callers stay as they are.
+Integrations: Code Connect off · Console off
 
 What I want:
 —

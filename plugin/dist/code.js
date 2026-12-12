@@ -86,6 +86,11 @@
     }
   }
 
+  // src/shared/integrations.ts
+  var withMarks = (profile, marks) => __spreadProps(__spreadValues({}, profile), {
+    integrations: { codeConnect: marks.codeConnect, console: marks.console }
+  });
+
   // src/shared/draft.ts
   var isObj = (x) => typeof x === "object" && x !== null;
   var versionOf = (x) => isObj(x) && typeof x.v === "number" ? x.v : void 0;
@@ -668,6 +673,19 @@
         }
         sentProfile = sent;
         post({ type: "profile-saved", profile: stored });
+        return;
+      }
+      case "save-integrations": {
+        const current = readProfile();
+        if (current === void 0) return;
+        const sent = JSON.stringify(withMarks(current, msg.integrations));
+        try {
+          figma.root.setSharedPluginData(NAMESPACE, Keys.profile, sent);
+        } catch (e) {
+          figma.notify(`Couldn\u2019t save: ${e instanceof Error ? e.message : String(e)}`, { error: true });
+        }
+        sentProfile = figma.root.getSharedPluginData(NAMESPACE, Keys.profile);
+        post({ type: "profile", profile: readProfile() });
         return;
       }
       case "save-type": {

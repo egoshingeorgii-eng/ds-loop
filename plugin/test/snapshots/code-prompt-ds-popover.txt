@@ -27,6 +27,7 @@ Mapping table on the v2 (Figma → code · source — note):
 
 Look: the code's — keep our component's current classes; change only what the "styling" rows ask.
 Result: a new v2 next to it — PopoverV2 beside our current Popover; leave the old one and its callers alone.
+Integrations: Code Connect off · Console off
 
 What I want (latest):
 Keep my spacing. Close button in the header, top right. Density=Compact — decide if it should stay a popover.

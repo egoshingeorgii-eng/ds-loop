@@ -147,7 +147,8 @@ Take: file key (`File:`), `sourceNodeId` (also in `Link:`), source name, page,
 `type`, base label and packages, `componentsPath`, version range, source URLs,
 **Look** (`the code's` | `the designer's`; no line = an older plugin →
 `the code's`), **Result** (`a new v2` | `update the existing one`; no line =
-an older plugin → `a new v2`), **What I want** (verbatim), **References** (links, each with an
+an older plugin → `a new v2`), **Integrations** (`Console on` | `off`; no
+line = an older plugin → not marked; step 9b), **What I want** (verbatim), **References** (links, each with an
 optional "take only X"). `—` = the plugin had no value.
 
 Then **one Bash call** from the repo root — this replaces the lockfile grep,
@@ -582,6 +583,15 @@ An extra, read-only check by [Figma Console MCP](https://github.com/southleft/fi
 **It never writes to Figma and never fixes the designer's draft**; its
 findings go on the board for the designer to decide.
 
+0. **The prompt's mark first** (`Integrations:`, [SKILL.md](SKILL.md)):
+   - `Console off` → skip, **no Console call at all** (no `ToolSearch`
+     either); the reply gets one line, "Console: off in the plugin". No card.
+   - `Console on` (the designer wants the audits) → before the audit,
+     `figma_get_status({ probe: true })` once. No bridge connected → **not
+     silent**: the reply says so with the exact fix, "Plugins → Development →
+     Figma Desktop Bridge; if several Claude sessions run, close and reopen
+     it"; no card, go on to step 10 without the audit. Connected → 2.
+   - no `Integrations:` line (an older plugin) → 1.
 1. Console not there — no `figma_audit_adherence` in the tool list (or
    `ToolSearch "figma-console"` finds nothing), or the file from the prompt is
    not one it has open → **skip silently**: no board card, no reply line.
@@ -604,7 +614,7 @@ findings go on the board for the designer to decide.
    repeated: it is marked "kept, see Decisions". Nothing found → no card.
 
 Done when the card is in the board's content for step 10, or Console was
-absent. Not a `use_figma` call, not part of that budget.
+off, unreachable (said so) or absent. Not a `use_figma` call, not part of that budget.
 
 ### 10. The plan board — `H.board`
 
@@ -641,7 +651,8 @@ one line per row (`Content → Tooltip.Popup`); the decisions, one line each
 with the why, "change if you disagree"; the states in one line (`12 states:
 9 in Figma, 2 gaps → Q3–Q4, 3 keys n/a`); with `Result: update the
 existing one`, one line for the file and its API (`tooltip.tsx · 214 call
-sites · 9 kept, 2 breaking → B1–B2`); questions, numbered (the States card's
+sites · 9 kept, 2 breaking → B1–B2`); the Console line from step 9b when
+there is one ("Console: off in the plugin", or the bridge fix); questions, numbered (the States card's
 continue the board's numbers — `q3` shows as Q3 — then `B1…`); which caches were reused.
 
 ## New from the base (no source)

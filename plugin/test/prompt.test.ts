@@ -257,13 +257,13 @@ test('look: the code\'s by default (old records too), the designer\'s when chose
 
 test('result: a new v2 by default (old records too), the existing one when chosen — one line, nothing else changes', async () => {
   const v2 = await dsPrompt(); // DS_REQUEST has no `target`: saved before the switch existed
-  assert.ok(v2.includes(`\nResult: a new v2 next to it — PopoverV2 beside our current Popover; its callers stay as they are.\n\nWhat I want:\n`));
+  assert.ok(v2.includes(`\nResult: a new v2 next to it — PopoverV2 beside our current Popover; its callers stay as they are.\nIntegrations: Code Connect off · Console off\n\nWhat I want:\n`));
   assert.ok(!v2.includes('Result: update the existing one'));
 
   const existing = await dsPrompt({ ...DS_REQUEST, target: 'existing' });
   assert.ok(
     existing.includes(
-      `\nResult: update the existing one — our current Popover changes in place and keeps its public API. On the board: the file it changes, its call sites (census), every API change as "kept" or "breaking — needs the designer's OK".\n\nWhat I want:\n`
+      `\nResult: update the existing one — our current Popover changes in place and keeps its public API. On the board: the file it changes, its call sites (census), every API change as "kept" or "breaking — needs the designer's OK".\nIntegrations: Code Connect off · Console off\n\nWhat I want:\n`
     )
   );
   assert.equal(existing.match(/^Result: /gm)?.length, 1);

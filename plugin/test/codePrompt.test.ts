@@ -115,11 +115,11 @@ test('look line: the code\'s by default, the designer\'s when chosen', () => {
 
 test('result line: a new v2 by default, the existing one on its own branch when chosen', () => {
   const v2 = buildCodePrompt(dsInput());
-  assert.ok(v2.includes(`\nResult: a new v2 next to it — PopoverV2 beside our current Popover; leave the old one and its callers alone.\n\nWhat I want (latest):\n`));
+  assert.ok(v2.includes(`\nResult: a new v2 next to it — PopoverV2 beside our current Popover; leave the old one and its callers alone.\nIntegrations: Code Connect off · Console off\n\nWhat I want (latest):\n`));
   const existing = buildCodePrompt(dsInput({ request: { ...DS_REQUEST, target: 'existing' } }));
   assert.ok(
     existing.includes(
-      `\nResult: update the existing one — change our current Popover in place on branch ds/popover-update; keep its exports and props except the breaks the designer OK'd on the plan board; check every caller.\n\nWhat I want (latest):\n`
+      `\nResult: update the existing one — change our current Popover in place on branch ds/popover-update; keep its exports and props except the breaks the designer OK'd on the plan board; check every caller.\nIntegrations: Code Connect off · Console off\n\nWhat I want (latest):\n`
     )
   );
   assert.equal(existing.match(/^Result: /gm)?.length, 1);

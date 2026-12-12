@@ -15,6 +15,8 @@ Base sources (starting points; list the version's real files before reading):
 - https://data.jsdelivr.com/v1/packages/npm/sonner@2.0.7?structure=flat
 Note: shadcn’s toast is Sonner: it wraps the third-party sonner package, not Base UI. Base UI’s own Toast (@base-ui/react/toast) is the other option.
 
+Integrations: Code Connect off · Console off
+
 What I want:
 Success, error and info kinds.
 

@@ -6,6 +6,7 @@ import {
   BASE_LABELS,
   buildRequest,
   CONTRACT_VERSION,
+  integrationsOf,
   lookOf,
   targetOf,
   type BaseId,
@@ -30,6 +31,7 @@ import { buildCodePrompt, buildNewPlanPrompt, buildPlanPrompt, newComponentName,
 import type { BaseSpec, PartSpec, PropSpec, ReadBaseError, WrapperPart } from '../shared/baseSpec.ts';
 import { readBase, type Cache, type FetchText } from '../shared/readBase.ts';
 import { buildProfile, componentsFolderFrom, componentsPathOf, detectionSummary } from '../shared/profile.ts';
+import { bridgeReminder, INTEGRATION_OPTIONS, integrationsStatus, setMark, type IntegrationKey } from '../shared/integrations.ts';
 
 /** The components field's placeholder: the folder a package.json link gives, else an example. */
 function componentsHint(source: string): string {
@@ -427,7 +429,9 @@ function render() {
         ? `[data-action="set-look"][data-look="${active.dataset.look ?? ''}"]`
         : active instanceof HTMLElement && active.dataset.action === 'set-target'
           ? `[data-action="set-target"][data-target="${active.dataset.target ?? ''}"]`
-          : undefined;
+          : active instanceof HTMLElement && active.dataset.action === 'set-mark'
+            ? `[data-action="set-mark"][data-mark="${active.dataset.mark ?? ''}"]`
+            : undefined;
   const caret =
     active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement
       ? [active.selectionStart, active.selectionEnd] as const
@@ -616,11 +620,41 @@ function renderBaseStrip(): string {
     ? `<div class="saved-notice" role="status"><span class="check" aria-hidden="true">✓</span><span>${esc(state.notice)}</span>
         <button class="icon-btn" data-action="dismiss-notice" aria-label="Dismiss" title="Dismiss">${ICON_CLOSE}</button></div>`
     : '';
-  return `<div class="base-strip">
+  return `<div class="base-strip has-marks">
     <span>Built on <strong>${esc(p.baseLabel)}</strong>${componentsPathOf(p) ? ` · <code>${esc(componentsPathOf(p))}</code>` : ''}</span>
     <span class="spacer"></span>
     <button class="link" data-action="change-base">Change</button>
-  </div>${notice}`;
+  </div>${renderIntegrations(p)}${notice}`;
+}
+
+const MARK_CAPTIONS: Record<IntegrationKey, string> = {
+  codeConnect: 'The code run then writes a .figma.ts file for you to publish.',
+  console: 'The agent checks the v2 and the code against the design system. Needs Figma Desktop Bridge open.',
+};
+
+/**
+ * The designer's integration marks (CONTRACT §1 `profile.integrations`): the
+ * plugin can't detect either one, so the designer says. Status at a glance;
+ * the checkboxes open under it.
+ */
+function renderIntegrations(p: ProjectProfile): string {
+  const on = integrationsOf(p);
+  const boxes = INTEGRATION_OPTIONS.map(
+    (o) => `<label class="mark">
+      <input type="checkbox" data-action="set-mark" data-mark="${o.key}" ${on[o.key] ? 'checked' : ''} />
+      <span><span class="label">${esc(o.label)}</span><span class="caption">${esc(MARK_CAPTIONS[o.key])}</span></span>
+    </label>`
+  ).join('');
+  return `<details class="integrations" data-key="integrations">
+    <summary><span class="caption">${esc(integrationsStatus(p))}</span>${ICON_CHEVRON}</summary>
+    <div class="marks">${boxes}<p class="caption">Your marks for this file — the plugin can’t check them. The prompts tell the agent.</p></div>
+  </details>`;
+}
+
+/** "Open Figma Desktop Bridge…" beside Copy plan / code prompt when Console is marked on. */
+function reminderLine(): string {
+  const r = bridgeReminder(state.profile);
+  return r === undefined ? '' : `<span class="reminder">${esc(r)}</span>`;
 }
 
 /** "read from package.json · @base-ui/react ^1.4.1, sonner 2.0.7" or "picked by hand — no package.json". */
@@ -833,7 +867,7 @@ function codeStep(sel: ComponentSel): string {
   const where = (state.profile && componentsPathOf(state.profile)) || 'the repo';
   const caption = blocker ?? `The agent writes it in ${where}, with a Storybook page.`;
   const button = `<button class="btn btn-secondary" data-action="copy-code-prompt" ${blocker === undefined ? '' : 'disabled'}>Copy code prompt</button>`;
-  return `<div class="code-step${blocker === undefined ? '' : ' is-off'}">${button}<span class="caption">${esc(caption)}</span></div>`;
+  return `<div class="code-step${blocker === undefined ? '' : ' is-off'}">${button}<span class="caption">${esc(caption)}</span>${blocker === undefined ? reminderLine() : ''}</div>`;
 }
 
 /** The main thing on the screen: what the designer wants, in words, and what to look at. */
@@ -994,7 +1028,7 @@ function renderDraftSubject(sel: ComponentSel, of: { nodeId: string; name: strin
     ${renderPromptBox({ nodeId: of.nodeId })}
   </div>
   <div class="foot">
-    <span class="hint">${esc(blocker ?? `The agent writes it in ${(state.profile && componentsPathOf(state.profile)) || 'the repo'}, with a Storybook page.`)}</span>
+    <span class="hint">${esc(blocker ?? `The agent writes it in ${(state.profile && componentsPathOf(state.profile)) || 'the repo'}, with a Storybook page.`)}${blocker === undefined ? reminderLine() : ''}</span>
     <button class="btn btn-primary" data-action="copy-code-prompt" ${blocker === undefined ? '' : 'disabled'}>Copy code prompt</button>
   </div>`;
 }
@@ -1272,7 +1306,7 @@ function renderNewFoot(sel: PlaceSel): string {
       ? esc(blocker)
       : `Copies a prompt: a new <span class="label">${esc(newComponentName(state.newType ?? ''))}</span> from the base ${esc(where)}, and a plan.`;
   return `<div class="foot">
-    <span class="hint">${hint}</span>
+    <span class="hint">${hint}${blocker === undefined ? reminderLine() : ''}</span>
     <button class="btn btn-primary" data-action="copy-new-prompt" ${blocker === undefined ? '' : 'disabled'}>Copy plan prompt</button>
   </div>`;
 }
@@ -1300,7 +1334,7 @@ function renderFoot(typeSet: boolean, newType?: string, sel?: ComponentSel): str
         ? 'Updates the v2 and its plan with what you wrote.'
         : 'Copies a prompt for your agent: a v2 next to yours, and a plan.';
   return `<div class="foot">
-    <span class="hint">${hint}</span>
+    <span class="hint">${hint}${blocker === undefined ? reminderLine() : ''}</span>
     <button class="btn btn-primary" data-action="copy-prompt" ${blocker === undefined ? '' : 'disabled'}>Copy plan prompt</button>
   </div>`;
 }
@@ -1553,10 +1587,9 @@ function saveProfile() {
     send({ type: 'save-profile', profile: { ...prev, componentsPath: s.componentsPath.trim(), updatedAt: new Date().toISOString() } });
     return;
   }
-  send({
-    type: 'save-profile',
-    profile: buildProfile({ choice: s.choice, otherText: s.otherText, componentsPath: s.componentsPath, detection: s.detection }),
-  });
+  const next = buildProfile({ choice: s.choice, otherText: s.otherText, componentsPath: s.componentsPath, detection: s.detection });
+  // A new base doesn't change what is set up for this file: the marks stay.
+  send({ type: 'save-profile', profile: prev?.integrations === undefined ? next : { ...next, integrations: prev.integrations } });
 }
 
 function fieldValue(name: string): string {
@@ -1596,6 +1629,16 @@ app.addEventListener('click', (e) => {
       state.view = 'home';
       render();
       return;
+    case 'set-mark': {
+      const key = el.dataset.mark;
+      if (state.profile === undefined || (key !== 'codeConnect' && key !== 'console')) return;
+      const integrations = setMark(state.profile, key, (el as HTMLInputElement).checked);
+      // Show it at once; the main thread replies with the profile as stored.
+      state.profile = { ...state.profile, integrations };
+      send({ type: 'save-integrations', integrations });
+      render();
+      return;
+    }
     case 'dismiss-notice':
       state.notice = undefined;
       render();
@@ -2060,6 +2103,8 @@ function mockMain(msg: UiToMain) {
     }
   } else if (msg.type === 'save-profile') {
     reply({ type: 'profile-saved', profile: msg.profile });
+  } else if (msg.type === 'save-integrations' && state.profile !== undefined) {
+    reply({ type: 'profile', profile: { ...state.profile, integrations: msg.integrations } });
   } else if (msg.type === 'save-type' && state.selection.kind === 'component') {
     reply({ type: 'selection', selection: { ...state.selection, stored: msg.record } });
   }

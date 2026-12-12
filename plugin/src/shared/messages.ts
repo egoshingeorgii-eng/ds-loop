@@ -1,4 +1,4 @@
-import type { ComponentTypeRecord, ProjectProfile, RequestRecord } from './contract.ts';
+import type { ComponentTypeRecord, Integrations, ProjectProfile, RequestRecord } from './contract.ts';
 import type { DraftLookup } from './draft.ts';
 import type { PropertySummary, V2Summary } from './prompt.ts';
 
@@ -99,6 +99,8 @@ export type UiToMain =
   /** The plugin window got focus again: re-read the selection and the draft. */
   | { readonly type: 'refresh' }
   | { readonly type: 'save-profile'; readonly profile: ProjectProfile }
+  /** The designer's integration marks: merged into the profile as stored now (the agent may have rewritten it). */
+  | { readonly type: 'save-integrations'; readonly integrations: Integrations }
   | {
       readonly type: 'save-type';
       readonly nodeId: string;

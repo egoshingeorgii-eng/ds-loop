@@ -54,8 +54,23 @@ connected, both halves call its ready-made audits instead of rebuilding them:
 a plan run runs `figma_audit_adherence` on the v2 (read-only, findings go on
 the board — `plan.md` step 9b), a code run switches on its `parity` toolset
 and runs `figma_audit_code_adherence` on the files it wrote (`code.md` step
-8a). Not connected → plan skips silently, code reports "Console adherence:
-skipped (not connected)". Neither writes to Figma or publishes Code Connect.
+8a). Neither writes to Figma or publishes Code Connect.
+
+**The `Integrations:` line** (CONTRACT §1 `profile.integrations`) is the
+designer's own mark in the plugin — the plugin can't detect either one:
+`Integrations: Code Connect on|off · Console on|off`. Code Connect is a fact
+("set up in the repo"); Console is a preference ("use Figma Console audits"),
+not whether the bridge is open right now. Go by it, don't guess:
+
+| Mark | Code Connect (`code.md` steps 3 and 8) | Console (`plan.md` 9b, `code.md` 8a) |
+| --- | --- | --- |
+| **off** | skip, no call; report "Code Connect: off in the plugin" | skip, no call; reply/report "Console: off in the plugin" |
+| **on**, not reachable | say so in the reply with the fix, go on without it | before the audit, `figma_get_status({ probe: true })`; no bridge connected → never silent: say so with the fix, "Plugins → Development → Figma Desktop Bridge; if several Claude sessions run, close and reopen it"; go on without the audit |
+| **not marked** (no line: an older plugin) | today's behaviour | today's behaviour: not connected → plan skips silently, code reports "Console adherence: skipped (not connected)" |
+
+The line is a copy from when the button was pressed; `profile.integrations`
+in the file wins (no field there = the prompt's line). When you rewrite
+`profile` (CONTRACT §1), keep `integrations` as it is.
 
 Files next to this one, read when a step points at them:
 `reading-sources.md` (base sources, Tailwind → numbers), `code-census.md`,

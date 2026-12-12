@@ -156,6 +156,67 @@ code {
   flex: 1;
 }
 
+/* Integration marks: a status line under "Built on …"; the checkboxes open under it. */
+.base-strip.has-marks {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+.integrations {
+  border-bottom: 1px solid var(--line);
+}
+.integrations > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 16px 6px;
+  list-style: none;
+  cursor: default;
+}
+.integrations > summary::-webkit-details-marker {
+  display: none;
+}
+.integrations > summary:hover .caption {
+  color: var(--ink);
+}
+.integrations > summary .chev {
+  color: var(--ink-3);
+  transition: transform 120ms var(--ease);
+}
+.integrations[open] > summary .chev {
+  transform: rotate(90deg);
+}
+.integrations .marks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 16px 12px;
+}
+.mark {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  gap: 8px;
+  align-items: start;
+}
+.mark input[type='checkbox'] {
+  margin: 2px 0 0;
+  width: 12px;
+  height: 12px;
+  accent-color: var(--brand);
+}
+.mark > span {
+  display: flex;
+  flex-direction: column;
+}
+
+/* "Open Figma Desktop Bridge…" beside Copy plan / code prompt. */
+.reminder {
+  display: block;
+  color: var(--ink-2);
+}
+.code-step .reminder {
+  flex-basis: 100%;
+}
+
 /* ---------- controls ---------- */
 
 button {

@@ -10,6 +10,7 @@ import {
   readRequestRecord,
   type ProjectProfile,
 } from './shared/contract.ts';
+import { withMarks } from './shared/integrations.ts';
 import {
   findDraft,
   readBoardRecord,
@@ -406,6 +407,21 @@ figma.ui.onmessage = async (msg: UiToMain) => {
       }
       sentProfile = sent;
       post({ type: 'profile-saved', profile: stored });
+      return;
+    }
+    case 'save-integrations': {
+      // Only the marks change; the rest of the profile stays as stored now.
+      const current = readProfile();
+      if (current === undefined) return;
+      const sent = JSON.stringify(withMarks(current, msg.integrations));
+      try {
+        figma.root.setSharedPluginData(NAMESPACE, Keys.profile, sent);
+      } catch (e) {
+        figma.notify(`Couldn’t save: ${e instanceof Error ? e.message : String(e)}`, { error: true });
+      }
+      // What is stored now, saved or not: the checkboxes show the truth.
+      sentProfile = figma.root.getSharedPluginData(NAMESPACE, Keys.profile);
+      post({ type: 'profile', profile: readProfile() });
       return;
     }
     case 'save-type': {

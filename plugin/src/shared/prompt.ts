@@ -3,6 +3,7 @@
 import type { BaseSpec, SourceRef } from './baseSpec.ts';
 import { kebab, pascal } from './catalog.ts';
 import { lookOf, targetOf, type ProjectProfile, type RequestRecord } from './contract.ts';
+import { integrationsLine } from './integrations.ts';
 import { componentsPathOf, pickedPackages } from './profile.ts';
 import { CDN, RESOLVE_API } from './readBase.ts';
 import type { RowLine } from './draft.ts';
@@ -232,6 +233,7 @@ export function buildPlanPrompt(input: PlanPromptInput): string {
     '',
     planLookLine(request, source.name),
     planResultLine(request, type),
+    integrationsLine(profile),
     '',
     'What I want:',
     request.text.trim() === '' ? '—' : request.text.trim(),
@@ -319,6 +321,8 @@ export function buildNewPlanPrompt(input: NewPlanPromptInput): string {
       ? sources.map((x) => `- ${x.url}`)
       : ['- — (the plugin found no open sources; read the library in the repo)']),
     ...(spec?.notes ?? []).map((n) => `Note: ${n}`),
+    '',
+    integrationsLine(profile),
     '',
     'What I want:',
     request.text.trim() === '' ? '—' : request.text.trim(),
@@ -423,6 +427,7 @@ export function buildCodePrompt(input: CodePromptInput): string {
     '',
     codeLookLine(request),
     codeResultLine(request, type),
+    integrationsLine(profile),
     '',
     'What I want (latest):',
     request.text.trim() === '' ? '—' : request.text.trim(),

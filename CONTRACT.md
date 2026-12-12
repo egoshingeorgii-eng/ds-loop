@@ -73,6 +73,11 @@ What the product is built on. Asked once per file, changeable later.
     { "name": "sonner", "version": "2.0.7" } // wraps (sonner, vaul, cmdk, …) found in the package.json read;
   ],                                // absent when picked by hand or saved before the field existed
   "componentsPath": "packages/ui",      // where components live in the repo; "" if unknown
+  "integrations": {                 // optional (added 2026-12-12): the designer's own marks — the plugin
+    "codeConnect": true,            // can't detect either. Code Connect is set up in the repo
+    "console": false                // the designer wants the Figma Console MCP audits (a preference,
+                                    // not whether the Desktop Bridge is open right now)
+  },                                // absent = not marked; readers treat it as off
   "decidedBy": {
     "how": "package.json",          // "picked" | "package.json" | "github"
     "source": "packages/ui/package.json", // file name, or the GitHub URL; "" for picked
@@ -109,6 +114,17 @@ known base.
 Note: the plugin writes the profile on the
 first run (welcome screen) and the agent may overwrite it with better facts
 (e.g. `componentsPath`). Last writer wins.
+
+**`integrations`** (2026-12-12, still `v: 1`). Two checkboxes under "Built on
+…" in the plugin: Code Connect is set up in the repo (a fact), and
+Use Figma Console audits (a preference; the agent checks the bridge itself). Both
+booleans, both present when the field is. A profile without it, or with a
+malformed one, still reads — the marks read as off, the rest of the profile as
+usual. The plugin writes only this field when a box changes (merged into the
+profile as stored at that moment), and keeps it when the base is changed. An
+agent that rewrites `profile` keeps `integrations` as it found it. The plan and
+code prompts carry the marks as one line (§5, `Integrations:`); a prompt
+without the line comes from an older plugin and means "not marked".
 
 ---
 
@@ -451,6 +467,7 @@ Look: {{one of, from request.look (§4a):}}
 Result: {{one of, from request.target (§4a), right under the Look line:}}
   a new v2 next to it — {{Type}}V2 beside our current {{type}}; its callers stay as they are.
   update the existing one — our current {{type}} changes in place and keeps its public API. On the board: the file it changes, its call sites (census), every API change as "kept" or "breaking — needs the designer's OK".
+Integrations: Code Connect {{on|off}} · Console {{on|off}}   // profile.integrations (§1); off when not marked
 
 What I want:
 {{request.text, verbatim; "—" when empty}}
@@ -499,6 +516,8 @@ Place it: page "{{pageName}}" (node {{pageId}})[, inside {{section|frame}} "{{na
   Link: {{fileUrl}}?node-id={{container id, else page id, with -}}
 Base: … / Version: … / Base sources: … / Note: …     // exactly as in "Prompt: plan"
                                                       // (packages list includes profile.extras)
+
+Integrations: Code Connect {{on|off}} · Console {{on|off}}   // as in "Prompt: plan"
 
 What I want:
 {{text; "—" when empty}}
@@ -568,6 +587,7 @@ Look: {{one of, from the latest request.look (§4a):}}
 Result: {{one of, from the latest request.target (§4a):}}
   a new v2 next to it — {{Type}}V2 beside our current {{type}}; leave the old one and its callers alone.
   update the existing one — change our current {{type}} in place on branch ds/{{type-kebab}}-update; keep its exports and props except the breaks the designer OK'd on the plan board; check every caller.
+Integrations: Code Connect {{on|off}} · Console {{on|off}}   // profile.integrations (§1); off when not marked
 
 What I want (latest):
 {{request.text, verbatim; "—" when empty}}

@@ -55,6 +55,11 @@ export interface ProjectProfile {
    */
   readonly extras?: readonly PackageRef[];
   readonly componentsPath: string;
+  /**
+   * What the designer marked as set up for this file (CONTRACT §1): the plugin
+   * can't detect either one. Absent = not marked; readers treat it as off.
+   */
+  readonly integrations?: Integrations;
   readonly decidedBy: {
     readonly how: DecidedHow;
     readonly source: string;
@@ -62,6 +67,39 @@ export interface ProjectProfile {
   };
   readonly updatedAt: string;
 }
+
+/**
+ * The designer's own marks (CONTRACT §1 `profile.integrations`):
+ * `codeConnect` — Code Connect is set up in the repo;
+ * `console` — use the Figma Console MCP audits (a preference: whether the
+ * Desktop Bridge is open right now is checked by the agent, not stored).
+ */
+export interface Integrations {
+  readonly codeConnect: boolean;
+  readonly console: boolean;
+}
+
+/** Both off: what a profile without marks reads as. */
+export const NO_INTEGRATIONS: Integrations = { codeConnect: false, console: false };
+
+export function isIntegrations(value: unknown): value is Integrations {
+  if (typeof value !== 'object' || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return typeof v.codeConnect === 'boolean' && typeof v.console === 'boolean';
+}
+
+/**
+ * The profile's marks; undefined when it has none (saved before the field, or
+ * malformed). A bad `integrations` never fails the whole profile.
+ */
+export function marksOf(p: { readonly integrations?: unknown } | undefined): Integrations | undefined {
+  const i = p?.integrations;
+  return isIntegrations(i) ? { codeConnect: i.codeConnect, console: i.console } : undefined;
+}
+
+/** The marks as readers use them: not marked = off. */
+export const integrationsOf = (p: { readonly integrations?: unknown } | undefined): Integrations =>
+  marksOf(p) ?? NO_INTEGRATIONS;
 
 export type TypeHow = 'guessed' | 'picked' | 'typed';
 

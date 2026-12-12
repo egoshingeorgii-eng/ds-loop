@@ -66,6 +66,7 @@ The prompt (CONTRACT §5 "Prompt: code"):
 | `Version: …` | the version the plan read — a hint only |
 | `Mapping table on the v2 …:` `- <figma> → <code> · <source>[ — <note>]` | rows as the plugin saw them |
 | `Result:` | `a new v2` (no line = an older plugin → the same) or `update the existing one` → also follow [Update the existing one](#update-the-existing-one) |
+| `Integrations: Code Connect on\|off · Console on\|off` | the designer's marks ([SKILL.md](SKILL.md)); steps 3, 8 and 8a go by them. No line = an older plugin → not marked; `profile.integrations` from the read below wins |
 | `What I want (latest):` | the request, verbatim |
 | `References:` | links, "take only X" |
 | `Layout rules from the v2's auto layout …` | a summary to check against; `Root` = variant root |
@@ -165,7 +166,9 @@ On the agreed branch:
   props you use must exist in **that** version's `.d.ts` (cache
   `base-<pkg>@<v>-<type>.md`; a different version → read per
   `reading-sources.md`, file list first).
-- **Code Connect first — where ours lives.** `node
+- **Code Connect first — where ours lives.** `Code Connect off` in the
+  prompt → skip this bullet (no `find`, no `get_code_connect_map`): ours comes
+  from the gather digest and the name search. Otherwise `node
   ~/Documents/GitHub/ds-loop/tools/code-connect.mjs find --repo . --node
   <sourceNodeId> --node <draftNodeId>` (the repo's `.figma.ts` / `.figma.tsx`
   files whose `url=` points at either node, the setup, where templates sit)
@@ -402,6 +405,16 @@ Code Connect tells Dev Mode (and agents, through the Figma MCP) where the v2
 lives in code and how a caller writes it. Loop writes it from the table;
 **publishing is the designer's own action**.
 
+**The prompt's mark first** (`Integrations:`, [SKILL.md](SKILL.md)):
+- `Code Connect off` → skip this step, no call and no file; the report's
+  Code Connect line is "Code Connect: off in the plugin".
+- `Code Connect on` but the repo has none on this branch (no
+  `figma.config.json` in step 3's `find`) → the reply says so with the fix:
+  "the plugin says Code Connect is set up, but this branch has no
+  figma.config.json — check the branch, or untick it in the plugin"; skip
+  the rest, never scaffold.
+- no `Integrations:` line (an older plugin) → as below.
+
 Load `figma:figma-code-connect` and follow its steps 5–6 (template format,
 property methods, validation, pitfalls); its steps 2–4 are already done here:
 the component is the v2, the code is step 4's file. Only `.figma.ts` templates
@@ -478,6 +491,16 @@ it is there. It runs for both paths (a new `<Type>V2` and
 update path's checks, before the report. **It only reads local files; it never
 writes to Figma and never publishes Code Connect.**
 
+0. **The prompt's mark first** (`Integrations:`, [SKILL.md](SKILL.md)):
+   - `Console off` → skip, **no Console call at all** (no `ToolSearch`
+     either); the report's line is "Console: off in the plugin", done.
+   - `Console on` (the designer wants the audits) → before the audit,
+     `figma_get_status({ probe: true })` once. No bridge connected → **not
+     silent**: the report says so with the exact fix, "Console: no bridge —
+     Plugins → Development → Figma Desktop Bridge; if several Claude sessions
+     run, close and reopen it"; done, the rest of the run goes on without the
+     audit. Connected → 2.
+   - no `Integrations:` line (an older plugin) → 1.
 1. **Is Console there?** The tool list (or `ToolSearch "figma-console"`) has
    `figma_enable_toolsets` and `figma_audit_code_adherence`. Neither → no
    call, the report gets one line, **"Console adherence: skipped (not
@@ -515,7 +538,7 @@ writes to Figma and never publishes Code Connect.**
    line each: `file:line · what`), at most eight, the rest as a count.
 
 The report gets one **Console adherence** line: score, pass/fail, `N errors
-fixed / left`, then the warnings list — or the "skipped" line from step 1.
+fixed / left`, then the warnings list — or the line from step 0 or 1.
 
 ## 9. Report
 
@@ -535,7 +558,11 @@ One short message, in the designer's language:
    differences.
 8. **For callers of the old component**: the renames, "not migrated".
 9. **Console adherence** (step 8a): score, pass/fail, the warnings — or
-   "Console adherence: skipped (not connected)".
+   "Console: off in the plugin", the bridge fix, or "Console adherence:
+   skipped (not connected)".
+
+The **Code Connect** line (step 8) is in the report too — "Code Connect: off
+in the plugin" when the prompt says so.
 
 Then ask for the next step: commit on this branch (with OK), change
 something, or swap an in-context place.
@@ -608,7 +635,8 @@ old one: a row `ok` before stays `ok` only if its class, attribute or base
 part is still there. `codeFrom` = `repo:<ours path>`; `verified {commit, at}`
 after the commit on `ds/<type-kebab>-update`, as in step 5a.
 
-**Code Connect (step 8).** Update the existing template of ours (step 3's
+**Code Connect (step 8).** Skipped when the prompt says `Code Connect off`
+(step 8's first rule). Otherwise update the existing template of ours (step 3's
 `find`: the file whose `source=` is ours) instead of creating
 `<Type>V2.figma.ts`: run `template` with `--component <Type> --source <ours
 path> --out <that file>`, keep its `url=` (the library component designs use
