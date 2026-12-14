@@ -21,7 +21,7 @@ props). Data formats: [`../CONTRACT.md`](../CONTRACT.md).
 The built files are already in `dist/`, so nothing needs to run first. After a
 code change, rebuild (below) and run the plugin again.
 
-## Test the whole loop (component → plan prompt → v2 + plan)
+## Run the whole loop (component → plan prompt → v2 + plan)
 
 1. Figma desktop → **Plugins → Development → Import plugin from manifest…** →
    `~/Documents/GitHub/ds-loop/plugin/manifest.json`. If it was
@@ -29,14 +29,13 @@ code change, rebuild (below) and run the plugin again.
    each time you run the plugin.
 2. Open your design-system file (any file with a component set works).
 3. Run **Plugins → Development → DS Loop**. In a new file it first asks what
-   the product is built on (pick **shadcn + Base UI**, components in `packages/ui`).
-4. Select the **Popover** component set. Confirm the type (**Yes, Popover**)
-   if asked. If the agent already built a v2, the **Popover · v2 is ready** card
-   shows at once.
-5. Under **What I want**, write what you want, e.g. *Keep my spacing. Close
-   button in the header, top right.*
+   the product is built on (the base library and the components folder).
+4. Select a component set. Confirm its type if asked. If the agent already
+   built a v2, the **&lt;Name&gt; · v2 is ready** card shows at once.
+5. Under **What I want**, write in plain words what should change and what
+   should stay.
 6. **Add references** → select one or more frames on the canvas (shift-click,
-   any page) → **Add**. The plugin goes back to your Popover. Under each
+   any page) → **Add**. The plugin goes back to your component. Under each
    reference you can type what to take from it (**Take only…**); **×** removes
    one.
 7. If the plugin asks for **Link to this file**: **Share → Copy link**, paste,
@@ -46,16 +45,16 @@ code change, rebuild (below) and run the plugin again.
    references are saved on your component (`request`) as you write — no
    need to copy first — so they are there next time you open the plugin.
 9. In Claude Code, in the product repo, paste the prompt and send it. The
-   agent builds (or updates) `Popover · v2` in your section and the plan board
+   agent builds (or updates) `<Name> · v2` in your section and the plan board
    next to it.
-10. Back in the plugin: **Popover · v2 is ready** — rows, whose look, the
+10. Back in the plugin: **&lt;Name&gt; · v2 is ready** — rows, whose look, the
     version read. **Show v2** / **Show plan** select and zoom; from there
-    **Back to Popover** returns. **Figma → code** unfolds the table: **ours**
+    **Back to &lt;Name&gt;** returns. **Figma → code** unfolds the table: **ours**
     = a new part on top of the base, **look** = only classes change; the grey
     line under a row is the agent's note.
 11. Want changes? Edit **What I want** and **Copy plan prompt** again — the
     agent updates the same v2.
-12. Happy with the v2? On the **Popover · v2 is ready** card, click **Copy
+12. Happy with the v2? On the **&lt;Name&gt; · v2 is ready** card, click **Copy
     code prompt** (under the table). The prompt carries the links to your
     component, the v2 and the board, the table, your latest **What I want**
     and references, and **layout rules** read from the v2's auto layout
@@ -74,12 +73,13 @@ code change, rebuild (below) and run the plugin again.
   this page. Select a section or an empty frame first to put it there
   (CONTRACT §5, "Prompt: plan, new from the base").
 - A component set (or a variant / instance of it) selected: its name and
-  **"Looks like a Popover — right?"** — confirm, or type another type.
+  the type the plugin guessed from it (**"Looks like a &lt;Type&gt; — right?"**) —
+  confirm, or type another type.
 - Once the type is confirmed: the v2 card (when there is a v2), **What I want**
   with **References**, then the **Base** panel (package and version, parts and
   their props, what the shadcn file wraps, **Sources read**).
-- The v2 selected: "v2 of “Popover”", **Back to Popover**, **Show plan**, the table.
-- The plan board selected: "Plan board of “Popover”", **Back to Popover**, **Show v2**.
+- The v2 selected: "v2 of “&lt;Name&gt;”", **Back to &lt;Name&gt;**, **Show plan**, the table.
+- The plan board selected: "Plan board of “&lt;Name&gt;”", **Back to &lt;Name&gt;**, **Show v2**.
 
 ## For developers
 
@@ -93,9 +93,9 @@ npm run watch   # rebuild on save
 
 `dist/ui.html` also opens in a plain browser with fake data (no Figma) — serve
 `dist/` with any static server and add `?profile=1` (read from package.json, with sonner; or `picked`, `radix`,
-`aria`, `mui`, `other`) to skip setup, `?sel=set` (the synthetic Sample DS Popover),
-`?sel=toast` (a Toast set), `?sel=section` (a section to put a new one in), `?sel=frame` (a component whose name says nothing), `?sel=draft` (its v2), `?sel=board` (its
-plan board) or `?sel=other` for a selection, `&type=Popover` for a confirmed
+`aria`, `mui`, `other`) to skip setup, `?sel=set` (a synthetic Sample DS component set),
+`?sel=toast` (a second set), `?sel=section` (a section to put a new one in), `?sel=frame` (a component whose name says nothing), `?sel=draft` (its v2), `?sel=board` (its
+plan board) or `?sel=other` for a selection, `&type=<Type>` for a confirmed
 type, `&draft=1` for the v2 on the page, `&board=0` for a v2 without a board,
 `&file=0` for no file key. **Add references** "selects" two frames after a
 second. The Base panel fetches the real sources. A focus on the window re-reads
@@ -105,14 +105,14 @@ the agent finishing.
 ### Plan prompt, request, v2 and board (`src/shared/prompt.ts`, `contract.ts`, `draft.ts`)
 
 - `buildPlanPrompt` follows CONTRACT §5 (`[ds-loop v1 · plan]`). Snapshot from
-  the synthetic Sample DS Popover (`test/sampleDs.ts`):
+  the synthetic Sample DS component (`test/sampleDs.ts`):
   `test/snapshots/plan-prompt-ds-popover.txt` (`UPDATE_SNAPSHOTS=1 npm test`
   rewrites it).
 - Sources in the prompt: shadcn file, the component's entry file, the
   package's file list (`data.jsdelivr.com/…@<v>?structure=flat`), all at the
   version read. Deeper files are left out — their paths move between versions.
-  `NET=1 NODE_USE_ENV_PROXY=1 node --test test/urls.net.test.ts` reads Base UI
-  1.4.1 and 1.9.0 for real and HEAD-checks every link (skipped in `npm test`).
+  `NET=1 NODE_USE_ENV_PROXY=1 node --test test/urls.net.test.ts` reads the
+  sources over the network and HEAD-checks every link (skipped in `npm test`).
 - Base picked by hand (or a profile saved with `packages: []`): the prompt
   names the base's main package and asks for the lockfile version, never `(—)`.
 - `request` (text + references) is written on the designer's component on
