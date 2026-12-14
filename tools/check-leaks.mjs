@@ -6,7 +6,8 @@
 //   node tools/check-leaks.mjs            # tracked + staged files
 //   node tools/check-leaks.mjs --all      # also untracked, not-ignored files
 //
-// The private denylist is `.leak-denylist` at the repo root: one word or
+// The private denylist is `.leak-denylist` at the repo root (a worktree reads
+// the main checkout's): one word or
 // phrase per line (case-insensitive, `#` starts a comment). It is git-ignored,
 // so product names, package scopes or file keys you list there never get
 // committed themselves. Exit code 1 when anything is found.
@@ -56,8 +57,10 @@ const FILE_KEY_JSON = /["']?fileKey["']?\s*[:=]\s*["']([A-Za-z0-9]{15,})["']/g;
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 
 function denylist() {
-  const f = path.join(ROOT, '.leak-denylist');
-  if (!fs.existsSync(f)) return [];
+  // A git worktree has no copy of the git-ignored list: fall back to the main checkout's.
+  const common = path.resolve(ROOT, execFileSync('git', ['-C', ROOT, 'rev-parse', '--git-common-dir'], { encoding: 'utf8' }).trim());
+  const f = [path.join(ROOT, '.leak-denylist'), path.join(path.dirname(common), '.leak-denylist')].find((p) => fs.existsSync(p));
+  if (f === undefined) return [];
   return fs
     .readFileSync(f, 'utf8')
     .split('\n')
