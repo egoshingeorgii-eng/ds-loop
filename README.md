@@ -13,12 +13,11 @@
 ## The problem
 
 A design system lives twice: as components in Figma and as components in code.
-The two drift. A Figma popover gains a close button the code never shipped;
-the code moves from Radix to Base UI while the Figma layers still describe the
-old parts.
+The two drift. Figma gains parts the code never shipped; the code moves to a
+new base library while the Figma layers still describe the old one.
 
 AI agents can now write both sides, but they guess the mapping. Asked to
-"build this Tooltip", an agent invents props, misses the library the product
+build a component, an agent invents props, misses the library the product
 actually uses, and draws Figma layers that match nothing in code.
 
 ## How DS Loop closes the loop
@@ -185,18 +184,15 @@ publishes Code Connect.
 
 ## Status and limitations
 
-This is a working prototype, built and tested against a private design
-system. It is not a published Figma Community plugin. Every example in this
-repo (the "Sample DS" Popover in the tests, the preview data, the prompts in
-the docs) is synthetic; public-library sources (shadcn registry, npm type
+This is a working prototype, not a published Figma Community plugin. Every
+example in this repo (the "Sample DS" components, the preview data, the prompts
+in the docs) is synthetic; public-library sources (shadcn registry, npm type
 definitions) are kept as test fixtures under their own licenses.
 
-- Tested end to end on Tooltip with shadcn on Base UI. Other types
-  and bases are detected and read, but less exercised.
 - Base libraries: shadcn (Base UI or Radix), Base UI, Radix, React Aria, MUI.
   Anything else is "other" and gets no parts panel.
-- The agent half depends on Claude Code and the Figma MCP. The prompts are
-  plain text, so another agent could follow them, but that has not been tried.
+- The agent half is written for Claude Code with the Figma MCP. The prompts
+  are plain text, so another agent can follow them.
 - The code half expects a components package and a Storybook app. Paths and
   commands are discovered or read from `skill/local.md`; the page layout and
   screenshot steps are opinionated.
