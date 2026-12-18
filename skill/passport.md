@@ -173,6 +173,15 @@ inspection as a single fenced JSON block for **Paste agent result**. Never
 invent missing anchor IDs, fingerprints or code evidence. If essential input
 is unavailable, explain what is missing instead of claiming a successful import.
 
+### Identify the component for Rebuild
+
+For the original target put the verified implementation in `code` as
+`path/Component.tsx#Component` when the module and export match. Check
+the public export, actual implementation and production usage. Keep aliases,
+helper symbols, stories and competing implementations in evidence rows.
+When uncertain, record the ambiguity and leave the identity unconfirmed.
+Never infer an implementation solely from a library category.
+
 ### Designer review and follow-up
 
 Use short titles in the DS Loop interface language. For each difference add

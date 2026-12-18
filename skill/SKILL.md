@@ -1,6 +1,6 @@
 ---
 name: ds-loop
-description: DS Loop prompts from the Figma plugin. Use when a message starts with `[ds-loop v1 · audit]`, `[ds-loop v1 · sync]`, `[ds-loop v1 · verify]` (component passports) or `[ds-loop v1 · plan]` (rebuild the designer's component as `<name> · v2` in Figma — structure from the base library, look from our repo — write the mapping table, and put a plan board next to it; `[ds-loop v1 · draft]` is the old name of the same prompt) or `[ds-loop v1 · code]` (write the v2 as code on the project's base in the components folder, a Storybook page with an "In context" section of five real places, Figma and Storybook screenshots side by side, a Code Connect `.figma.ts` for the v2 (never published), one report).
+description: DS Loop prompts from the Figma plugin. Use when a message starts with `[ds-loop v1 · audit]`, `[ds-loop v1 · sync]`, `[ds-loop v1 · verify]` (component passports) or `[ds-loop v1 · plan]` (rebuild the designer's component as a separate draft or rebuild in Figma — structure from the base library, look from our repo — write the mapping table, and put a plan board next to it; `[ds-loop v1 · draft]` is the old name of the same prompt) or `[ds-loop v1 · code]` (write the v2 as code on the project's base in the components folder, a Storybook page with an "In context" section of five real places, Figma and Storybook screenshots side by side, a Code Connect `.figma.ts` for the v2 (never published), one report).
 ---
 
 # DS Loop — agent side

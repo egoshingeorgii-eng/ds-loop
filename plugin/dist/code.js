@@ -89,6 +89,17 @@
     }
   }
 
+  // src/shared/rebuild.ts
+  function auditedProduct(p) {
+    if (!p) return;
+    const anchors = p.inspection.targets.filter((t) => t.nodeId === p.inspection.nodeId);
+    if (anchors.length !== 1) return;
+    const ref = anchors[0].code.trim();
+    const match = /^(?:[\w@./()\[\]-]+\/)?([A-Z][\w$]*)\.[jt]sx?(?:#([A-Z][\w$]*))?(?::\d+(?:-\d+)?)?$/.exec(ref);
+    if (!match || match[2] && match[2] !== match[1]) return;
+    return { type: match[1], ref };
+  }
+
   // src/shared/integrations.ts
   var withMarks = (profile, marks) => __spreadProps(__spreadValues({}, profile), {
     integrations: { codeConnect: marks.codeConnect, console: marks.console }
@@ -607,6 +618,7 @@
     const draft = readDraftRecord(only.getSharedPluginData(NAMESPACE, Keys.draft));
     const draftSource = draft && draft.sourceNodeId !== "" && draft.sourceNodeId !== only.id ? draft : void 0;
     const sourceNode = draftSource ? await figma.getNodeByIdAsync(draftSource.sourceNodeId) : null;
+    const sourceInfo = sourceNode && (sourceNode.type === "COMPONENT" || sourceNode.type === "COMPONENT_SET") ? passportInfo(sourceNode) : void 0;
     const sourceRequest = sourceNode ? readRequestRecord(parseStored(sourceNode.getSharedPluginData(NAMESPACE, Keys.request))) : void 0;
     return __spreadProps(__spreadValues({
       kind: "component",
@@ -625,7 +637,13 @@
       request,
       // A component built new from the base (sourceNodeId "") is the designer's own from now on.
       // A v2 record on the component itself (sourceNodeId = its own id) is not a v2: findDraft reports "same".
-      draftOf: draftSource ? { nodeId: draftSource.sourceNodeId, name: draftSource.sourceName || "the component", request: sourceRequest } : void 0
+      draftOf: draftSource ? {
+        product: auditedProduct(sourceInfo == null ? void 0 : sourceInfo.passport),
+        unavailable: !sourceInfo || !!sourceInfo.passportError || !!sourceInfo.pendingAt,
+        nodeId: draftSource.sourceNodeId,
+        name: draftSource.sourceName || "the component",
+        request: sourceRequest
+      } : void 0
     });
   }
   async function boardAround(node2) {
@@ -842,8 +860,9 @@
     figma.currentPage.selection = [node2];
     figma.viewport.scrollAndZoomIntoView([node2]);
   }
+  var comparisonSeq = 0;
   figma.ui.onmessage = async (msg) => {
-    var _a, _b, _c;
+    var _a, _b, _c, _d, _e, _f, _g;
     switch (msg.type) {
       case "save-passport": {
         try {
@@ -883,13 +902,44 @@
         }
         return;
       }
+      case "compare": {
+        const seq = ++comparisonSeq;
+        const sel = lastSelection;
+        if (sel.kind !== "component" || ((_b = (_a = sel.draftOf) == null ? void 0 : _a.nodeId) != null ? _b : sel.nodeId) !== msg.source) return;
+        const [a, b] = await Promise.all([figma.getNodeByIdAsync(msg.source), figma.getNodeByIdAsync(msg.draft)]);
+        const component = (n) => (n == null ? void 0 : n.type) === "COMPONENT_SET" || (n == null ? void 0 : n.type) === "COMPONENT";
+        if (!component(a) || !component(b) || a === b || ((_c = readDraftRecord(b.getSharedPluginData(NAMESPACE, Keys.draft))) == null ? void 0 : _c.sourceNodeId) !== a.id) {
+          figma.notify("Select the original again to refresh the comparison.");
+          return;
+        }
+        const variants = (node2) => new Map(node2.type === "COMPONENT_SET" ? node2.children.filter((n) => n.type === "COMPONENT").map((n) => [n.name, n]) : [["Single component", node2]]);
+        const left = variants(a), right = variants(b);
+        const names = [.../* @__PURE__ */ new Set([...left.keys(), ...right.keys()])];
+        const index = names[msg.index] === void 0 ? 0 : msg.index;
+        const name = (_d = names[index]) != null ? _d : "";
+        const preview = async (node2) => {
+          if (!node2) return;
+          const info = { id: node2.id, size: Math.round(node2.width) + " \xD7 " + Math.round(node2.height) };
+          try {
+            const scale = Math.min(2, 640 / Math.max(node2.width, node2.height, 1));
+            const bytes = await node2.exportAsync({ format: "PNG", constraint: { type: "SCALE", value: scale } });
+            return __spreadProps(__spreadValues({}, info), { png: figma.base64Encode(bytes) });
+          } catch (e) {
+            return info;
+          }
+        };
+        const [before, after] = await Promise.all([preview(left.get(name)), preview(right.get(name))]);
+        if (seq !== comparisonSeq) return;
+        post({ type: "comparison", source: a.id, draft: b.id, names, index, before, after });
+        return;
+      }
       case "refresh":
         await sendSelection();
         return;
       case "focus-evidence": {
         if (navigating || lastSelection.kind !== "component" || lastSelection.nodeId !== msg.anchor) return;
         const source = lastSelection;
-        const row = (_a = source.passport) == null ? void 0 : _a.inspection.rows.find((r) => r.id === msg.finding);
+        const row = (_e = source.passport) == null ? void 0 : _e.inspection.rows.find((r) => r.id === msg.finding);
         if (!row || !evidenceLayers(row).some((l) => l.nodeId === msg.nodeId && (!l.fileKey || l.fileKey === fileInfo().fileKey))) return;
         const anchor = await figma.getNodeByIdAsync(msg.anchor);
         const target = await figma.getNodeByIdAsync(msg.nodeId);
@@ -909,9 +959,9 @@
         navigating = true;
         selectionSeq++;
         try {
-          evidence = { anchor, nodeId: target.id, page: { id: (_b = source.pageId) != null ? _b : figma.currentPage.id, name: source.pageName } };
+          evidence = { anchor, nodeId: target.id, page: { id: (_f = source.pageId) != null ? _f : figma.currentPage.id, name: source.pageName } };
           await showNode(target);
-          if (((_c = figma.currentPage.selection[0]) == null ? void 0 : _c.id) !== target.id) throw Error();
+          if (((_g = figma.currentPage.selection[0]) == null ? void 0 : _g.id) !== target.id) throw Error();
         } catch (e) {
           evidence = void 0;
           figma.notify("Figma could not select this layer.");

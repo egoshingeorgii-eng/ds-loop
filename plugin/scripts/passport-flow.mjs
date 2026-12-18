@@ -8,6 +8,7 @@ const { sample } = await import(root + '/plugin/test/passportFixture.ts');
 const { world, openPlugin, node, add } = await import(root + '/plugin/test/harness/figmaMock.ts');
 const w = world();
 const i = sample();
+i.targets[0].code = 'ui/TagV2.tsx#TagV2';
 Object.assign(i.rows[0], {
   title: 'Copy behavior',
   impact: 'Turning the switch on stops copying in Figma but allows it in the product.',
@@ -46,7 +47,7 @@ w.root.setSharedPluginData(
     updatedAt: i.at,
   })
 );
-tag.setSharedPluginData('ds_loop', 'type', JSON.stringify({ v: 1, type: 'Tag', how: 'typed' }));
+tag.setSharedPluginData('ds_loop', 'type', JSON.stringify({ v: 1, type: 'Badge', how: 'guessed' }));
 w.page.selection = [tag];
 const p = openPlugin(w, i.fileKey);
 const browser = await chromium.launch({
@@ -121,6 +122,18 @@ try {
   await frame.locator('[data-action="copy-prompt"]').click();
   const plan = await frame.locator('[data-prompt]').inputValue();
   assert.ok(plan.includes('Tag.tsx#TagProps') && plan.includes('Keep my layout'));
+  assert.match(plan, /Product component: TagV2 at ui\/TagV2.tsx#TagV2/);
+  assert.match(plan, /Tag · Draft/);
+  assert.doesNotMatch(plan, /Badge|TagV2V2/);
+  assert.ok(plan.includes('Result: update the existing one'));
+  const mode = async name => frame.locator('[data-mode="' + name + '"]').click();
+  await mode('scratch');
+  await frame.locator('[data-action="copy-prompt"]').click();
+  const fresh = await frame.locator('[data-prompt]').inputValue();
+  assert.ok(fresh.includes('Tag · Rebuild') && fresh.includes('Do not clone'));
+  await mode('update');
+  await frame.getByText('Review in Passport').waitFor();
+  await mode('draft');
   await frame.locator('[data-route="Create"]').click();
   await shot('create');
   await frame.locator('[data-type="Tooltip"]').click();
@@ -128,7 +141,7 @@ try {
   await shot('create-draft');
   await frame.locator('[data-action="copy-new-prompt"]').click();
   assert.ok((await frame.locator('[data-prompt]').inputValue()).includes('short hint'));
-  await frame.locator('[data-route="Passport"]').click();
+  await frame.locator('.ps-nav [data-route="Passport"]').click();
   await shot('review');
   await frame.locator('html').evaluate((el) => {
     el.className = 'figma-dark';
@@ -172,7 +185,12 @@ try {
   await frame.locator('[data-field="passReason"][data-index="1"]').fill('Shared focus');
   await frame.locator('[data-pass="option"]').selectOption('Nested tags');
   await act('save');
-  await act('sync');
+  await frame.locator('[data-action="pass-sync"]').waitFor();
+  await frame.locator('.ps-nav [data-route="Rebuild"]').click();
+  await mode('update');
+  await shot('update');
+  await frame.locator('[data-action="update-original"]').click();
+  assert.match(await html.getAttribute('data-prompt-copy'), /^\[ds-loop v1 · sync\]/);
   await act('sync');
   await act('cancel');
   const pass = () => JSON.parse(tag.getSharedPluginData('ds_loop', 'passport'));
@@ -211,8 +229,8 @@ try {
   assert.equal(pass().decisions.length, 1);
   assert.equal(pass().history[0].resolved.length, 3);
   await frame.locator('[data-route="Create"]').click();
-  await frame.locator('[data-route="Rebuild"]').click();
-  await frame.locator('[data-route="Passport"]').click();
+  await frame.locator('.ps-nav [data-route="Rebuild"]').click();
+  await frame.locator('.ps-nav [data-route="Passport"]').click();
   await frame.locator('[data-action="pass-paste"]').waitFor();
   await act('cancel');
   const longer = structuredClone(j);
@@ -238,6 +256,33 @@ try {
   await lastItem.locator('.ps-options').waitFor();
   assert.equal(await lastItem.locator('[data-choice="apply"]').count(), 0);
   await shot('long');
+  const old = add(w, node('7:1', 'COMPONENT_SET', 'Tag · Legacy', w.page));
+  const oldSmall = add(w, node('7:2', 'COMPONENT', variant.name, old));
+  const exportAsync = async () => Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAF/gL+Xw4xAAAAAElFTkSuQmCC','base64');
+  Object.assign(oldSmall, {width:80,height:24,exportAsync});
+  Object.assign(variant, {width:72,height:24,exportAsync});
+  add(w, node('7:3', 'COMPONENT', 'Size=Large', old));
+  const writeDraft = type => old.setSharedPluginData('ds_loop','draft',JSON.stringify({v:1,type,sourceNodeId:tag.id,sourceName:tag.name}));
+  writeDraft('Badge');
+  old.setSharedPluginData('ds_loop','mapping',JSON.stringify({v:1,rows:[]}));
+  const refresh = () => frame.locator('body').evaluate(el => el.ownerDocument.defaultView.dispatchEvent(new Event('focus')));
+  await refresh();
+  await frame.locator('.ps-nav [data-route="Rebuild"]').click();
+  await mode('draft');
+  await frame.getByText(/This draft uses Badge/).waitFor();
+  const code = frame.locator('[data-action="copy-code-prompt"]');
+  assert.equal(await code.count(), 0);
+  await frame.locator('[data-action="compare"]').click();
+  await frame.getByText('80 × 24').waitFor();
+  assert.equal(await frame.locator('.rb-compare img').count(), 2);
+  await frame.locator('.rb-compare').evaluate(el => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await shot('comparison');
+  await frame.locator('[data-compare]').selectOption('1');
+  await frame.getByText('Not present').waitFor();
+  writeDraft('TagV2');
+  await refresh();
+  await frame.locator('[data-action="copy-code-prompt"]:enabled').click();
+  assert.ok((await frame.locator('[data-prompt]').inputValue()).includes('Verified product target: ui/TagV2.tsx#TagV2'));
   assert.deepEqual(errors, []);
   console.log(
     'Both bundles passed, including import, saved decisions, sync prompt, verification import, report, navigation'

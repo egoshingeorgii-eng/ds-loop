@@ -55,16 +55,16 @@ flowchart LR
    the product is built on: drop the component library's `package.json` (or a
    GitHub link to it) and it detects shadcn, Base UI, Radix, React Aria or MUI,
    with versions.
-2. **Say what you want** in plain words and point at reference frames on the
-   canvas. The plugin shows the base library's parts and props for that
-   component type, read from the published type definitions.
-3. **Copy the plan prompt** and paste it to the agent. The agent rebuilds the
-   component next to yours as `<Name> · v2`: structure from the base library,
-   look from the product's current code. Next to it goes a **plan board** with
-   the Figma-to-code mapping table and the open questions.
-4. **Review and iterate** in Figma. The plugin finds the v2 and the board on
-   its own and shows the table. Change your words, copy the prompt again; the
-   agent updates the same v2.
+2. **Choose the Figma result.** Update existing uses Passport sync and
+   applies only saved, approved edits to the original. Create a draft keeps
+   the layout in a separate `<Name> · Draft`. Rebuild from scratch builds
+   `<Name> · Rebuild` from the product API and base primitives.
+3. **For a separate result**, check the product name, describe your changes
+   and copy the plan prompt. The agent verifies the export and real uses,
+   builds the result and adds a plan board with visual comparisons.
+4. **Compare before & after** in Rebuild. Pick a variant and click either
+   preview to locate it in Figma. Refine the brief and copy the prompt again
+   to refresh the matching result.
 5. **Copy the code prompt.** The agent writes the component on the product's
    base library, adds a Storybook page with the variants and five real places
    from the product, and puts Figma and Storybook screenshots side by side in
@@ -73,15 +73,11 @@ flowchart LR
    from the mapping table and checked locally; publishing it is yours, the
    report gives the command.
 
-   Under **Result** you choose what the code becomes: a **New v2** next to the
-   current component (its callers untouched), or **Update existing** — the
-   current component changes in place on its own branch and keeps its API.
-   With Update existing, the plan board lists every place that uses it and
-   every API change as kept or breaking; a breaking change waits for your OK,
-   and the code run checks the whole repo's types and the API diff
-   (`tools/api-surface.mjs`) before it reports.
-
-In Rebuild, the agent places the v2 next to the original. Passport sync can edit the original when explicitly selected.
+   A verified passport target takes precedence over the catalog guess.
+   The later code step updates that export on its own branch. The plugin
+   blocks a draft built for another export. Without a verified target,
+   confirm the product component and choose the later code result. Review
+   breaking changes on the plan board before approving them.
 
 ## What's in the repo
 

@@ -53,6 +53,12 @@ Name in the report what came from discovery; anything you could not find
 
 ## 1. Parse the prompt, read the v2 back — one read
 
+When the prompt includes a verified product target, confirm its file and
+export against the checked-out revision, the draft type and the plan board
+before writing. If they disagree, stop and request a corrected plan. Preserve
+the existing symbol including any version suffix. For a deliberately new
+export, use the exact Result name and stop if it already exists.
+
 The prompt (CONTRACT §5 "Prompt: code"):
 
 | Line | Take |

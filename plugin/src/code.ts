@@ -21,6 +21,7 @@ import {
   readRequestRecord,
   type ProjectProfile,
 } from './shared/contract.ts';
+import { auditedProduct } from './shared/rebuild.ts';
 import { withMarks } from './shared/integrations.ts';
 import {
   findDraft,
@@ -162,6 +163,8 @@ async function describeSelection(): Promise<SelectionInfo> {
   const draft = readDraftRecord(only.getSharedPluginData(NAMESPACE, Keys.draft));
   const draftSource = draft && draft.sourceNodeId !== '' && draft.sourceNodeId !== only.id ? draft : undefined;
   const sourceNode = draftSource ? await figma.getNodeByIdAsync(draftSource.sourceNodeId) : null;
+  const sourceInfo = sourceNode && (sourceNode.type === 'COMPONENT' || sourceNode.type === 'COMPONENT_SET')
+    ? passportInfo(sourceNode) : undefined;
   const sourceRequest = sourceNode ? readRequestRecord(parseStored(sourceNode.getSharedPluginData(NAMESPACE, Keys.request))) : undefined;
   return {
     kind: 'component',
@@ -181,7 +184,9 @@ async function describeSelection(): Promise<SelectionInfo> {
     // A component built new from the base (sourceNodeId "") is the designer's own from now on.
     // A v2 record on the component itself (sourceNodeId = its own id) is not a v2: findDraft reports "same".
     draftOf: draftSource
-      ? { nodeId: draftSource.sourceNodeId, name: draftSource.sourceName || 'the component', request: sourceRequest }
+      ? { product: auditedProduct(sourceInfo?.passport),
+          unavailable: !sourceInfo || !!sourceInfo.passportError || !!sourceInfo.pendingAt,
+          nodeId: draftSource.sourceNodeId, name: draftSource.sourceName || 'the component', request: sourceRequest }
       : undefined,
   };
 }
@@ -432,6 +437,7 @@ async function showNode(node: SceneNode) {
   figma.viewport.scrollAndZoomIntoView([node]);
 }
 
+let comparisonSeq = 0;
 figma.ui.onmessage = async (msg: UiToMain) => {
   switch (msg.type) {
     case 'save-passport': {
@@ -470,6 +476,38 @@ figma.ui.onmessage = async (msg: UiToMain) => {
       if (node !== null && (node.type === 'COMPONENT_SET' || node.type === 'COMPONENT')) {
         node.setSharedPluginData(NAMESPACE, Keys.request, JSON.stringify(msg.record));
       }
+      return;
+    }
+    case 'compare': {
+      const seq = ++comparisonSeq;
+      const sel = lastSelection;
+      if (sel.kind !== 'component' || (sel.draftOf?.nodeId ?? sel.nodeId) !== msg.source) return;
+      const [a,b] = await Promise.all([figma.getNodeByIdAsync(msg.source),figma.getNodeByIdAsync(msg.draft)]);
+      const component = (n: BaseNode | null): n is Anchor => n?.type === 'COMPONENT_SET' || n?.type === 'COMPONENT';
+      if (!component(a) || !component(b) || a === b ||
+          readDraftRecord(b.getSharedPluginData(NAMESPACE, Keys.draft))?.sourceNodeId !== a.id) {
+        figma.notify('Select the original again to refresh the comparison.');
+        return;
+      }
+      const variants = (node: Anchor) => new Map<string, SceneNode>(node.type === 'COMPONENT_SET'
+        ? node.children.filter(n=>n.type === 'COMPONENT').map(n=>[n.name,n])
+        : [['Single component',node]]);
+      const left = variants(a), right = variants(b);
+      const names = [...new Set([...left.keys(), ...right.keys()])];
+      const index = names[msg.index] === undefined ? 0 : msg.index;
+      const name = names[index] ?? '';
+      const preview = async (node?: SceneNode) => {
+        if (!node) return;
+        const info = { id: node.id, size: Math.round(node.width) + ' × ' + Math.round(node.height) };
+        try {
+          const scale = Math.min(2, 640 / Math.max(node.width,node.height,1));
+          const bytes = await node.exportAsync({format:'PNG', constraint:{type:'SCALE',value:scale}});
+          return {...info, png:figma.base64Encode(bytes)};
+        } catch { return info; }
+      };
+      const [before,after] = await Promise.all([preview(left.get(name)),preview(right.get(name))]);
+      if (seq !== comparisonSeq) return;
+      post({type:'comparison',source:a.id,draft:b.id,names,index,before,after});
       return;
     }
     case 'refresh':

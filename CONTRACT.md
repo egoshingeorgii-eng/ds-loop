@@ -190,9 +190,14 @@ the base, look from the repo's current component or the designer's — the
 designer picks which in the plugin (`request.look`, §4a; the prompt's `Look:`
 line) — the designer's extras kept and marked. It sits in free
 space **inside** the source's section (or parent frame), next to the source,
-and is named `<sourceName> · v2`. It must be a component set or a component.
+and is named `<sourceName> · Draft` or `<sourceName> · Rebuild`. It must be a component set or a component.
 Next to it the agent places the **plan board** (a frame named
-`<sourceName> · v2 plan`).
+`<outputName> plan`). Reuse a result only on matching source ID, exact
+output name and product symbol. Older `· v2` records remain readable.
+Update existing in Figma uses §6 sync with the approved edits. A plan
+always builds separately. Its board includes paired Before / After examples.
+For a verified product anchor the later code target is the existing export,
+even if a legacy catalog guess or default request points elsewhere.
 
 ### `draft` — what the v2 is and whose it is
 
@@ -451,7 +456,7 @@ to put in them.
 
 ```text
 [ds-loop v1 · plan]
-Rebuild the designer's {{type}} as "{{sourceName}} · v2" in Figma and put a plan board next to it.
+Rebuild the designer's {{type}} as "{{outputName}}" in Figma and put a plan board next to it.
 Read and follow `~/Documents/GitHub/ds-loop/skill/SKILL.md`.
 
 File: {{fileUrl}}
@@ -463,6 +468,9 @@ Version: the project declares {{package}} {{range}}. Resolve the exact version f
 Base sources (starting points; list the version's real files before reading):
 - {{url}}            // shadcn registry file; Base UI's <name>/index.parts.d.ts; jsdelivr file list of the package@version
 
+Figma mode: {{Create a draft | Rebuild from scratch}}
+Product component: {{product symbol and verified reference when available}}
+{{identity checks and Before / After instructions}}
 Look: {{one of, from request.look (§4a):}}
   the code's — keep our repo's current look (the base's if the repo has none); the designer's values only where "What I want" asks.
   the designer's — keep "{{sourceName}}" as drawn (spacing, radius, colours, type); the code changes to match.
@@ -480,11 +488,11 @@ References:
 
 Do:
 1. Read the base (parts, props) at the lockfile version, and our repo's current {{type}} in {{componentsPath}} (its look).
-2. Build "{{sourceName}} · v2" in free space inside the designer's section: structure from the base,
+2. Build "{{outputName}}" in free space inside the designer's section: structure from the base,
    {{Look: the code's →}} look from the repo's component as this file's variables (the designer's look only where "What I want" asks for it),
    {{Look: the designer's →}} look from the designer's component as drawn, bound to this file's variables (a "styling" row wherever it differs from the repo's),
    the designer's extras kept and marked. The v2 is a new node beside the designer's component, never that component
-   itself (its id differs from the source's); update an existing v2 in place only when it is such a separate node.
+   itself (its id differs from the source's); only refresh a separate result matching the source ID, product, mode and output name.
 3. Write shared plugin data (namespace "ds_loop"): "draft" and "mapping" on the v2, "board" on the plan board.
 4. Plan board next to it: what changed and why, open questions, what's in the code (where our component is used,
    hand-made ones and what they do that the design lacks).

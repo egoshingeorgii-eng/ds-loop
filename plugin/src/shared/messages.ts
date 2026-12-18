@@ -45,7 +45,7 @@ export type SelectionInfo =
       readonly request: RequestRecord | undefined;
       /** Set when the selection is itself a v2: whose v2 it is. */
       /** `request`: the source's saved "What I want", so the v2's screen can build the code prompt from it. */
-      readonly draftOf: { readonly nodeId: string; readonly name: string; readonly request: RequestRecord | undefined } | undefined;
+      readonly draftOf: { readonly unavailable?: boolean; readonly product?: import('./rebuild.ts').Product; readonly nodeId: string; readonly name: string; readonly request: RequestRecord | undefined } | undefined;
     }
   /** A plan board (frame with `board` data) is selected. */
   | {
@@ -71,7 +71,23 @@ export interface FileInfo {
   readonly how: 'api' | 'pasted' | 'missing';
 }
 
+export interface Preview {
+  id: string;
+  size: string;
+  png?: string;
+}
+export interface Comparison {
+  type: 'comparison';
+  source: string;
+  draft: string;
+  index: number;
+  names: string[];
+  before?: Preview;
+  after?: Preview;
+}
+
 export type MainToUi =
+  | Comparison
   | { type: 'passport-result'; nodeId: string; error?: string }
   | {
       readonly type: 'init';
@@ -105,6 +121,7 @@ export type MainToUi =
   | { readonly type: 'cache-value'; readonly id: number; readonly value: unknown };
 
 export type UiToMain =
+  | { type: 'compare'; source: string; draft: string; index: number }
   | { type: 'save-passport'; nodeId: string; revision: string; importAt?: string; pasted?: string; decisions: Decision[] }
   | { readonly type: 'ready' }
   /** The plugin window got focus again: re-read the selection and the draft. */

@@ -39,7 +39,7 @@ test('plan prompt follows CONTRACT §5', async () => {
   const lines = prompt.split('\n');
   assert.equal(lines[0], '[ds-loop v1 · plan]');
   for (const piece of [
-    `Rebuild the designer's Popover as "Popover · v2" in Figma and put a plan board next to it.`,
+    `Rebuild the designer's Popover as "Popover · Draft" in Figma and put a plan board next to it.`,
     `Read and follow \`${SKILL_PATH}\``,
     'File: https://www.figma.com/design/DsLoopExampleFileKey01',
     `The designer's component: "Popover" (node 204:118) on page "04 · Overlays"`,
@@ -51,7 +51,7 @@ test('plan prompt follows CONTRACT §5', async () => {
     "Base sources (starting points; list the version's real files before reading):",
     'What I want:\nKeep my spacing. Close button in the header, top right. Density=Compact — decide if it should stay a popover.\n',
     'References:\n- https://www.figma.com/design/DsLoopExampleFileKey01?node-id=204-131 "Header=Title, Placement=Below, Density=Comfortable" — take only the header spacing\n- https://www.figma.com/design/DsLoopExampleFileKey01?node-id=388-9 "Moodboard — filter panel"\n',
-    'update an existing v2 in place only when it is such a separate node.',
+    'only refresh a separate result matching the source ID, product, mode and output name.',
     '"draft" and "mapping" on the v2, "board" on the plan board.',
     "5. Do not touch the designer's component or any other node.",
     'Reply with links to the v2 and the board, a short list of changes, and the questions.',

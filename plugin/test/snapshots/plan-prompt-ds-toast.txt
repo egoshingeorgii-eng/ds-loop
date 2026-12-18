@@ -1,5 +1,5 @@
 [ds-loop v1 · plan]
-Rebuild the designer's Toast as "Toast · v2" in Figma and put a plan board next to it.
+Rebuild the designer's Toast as "Toast · Draft" in Figma and put a plan board next to it.
 Read and follow `~/Documents/GitHub/ds-loop/skill/SKILL.md`.
 
 File: https://www.figma.com/design/DsLoopExampleFileKey01
@@ -15,6 +15,10 @@ Base sources (starting points; list the version's real files before reading):
 - https://data.jsdelivr.com/v1/packages/npm/sonner@2.0.7?structure=flat
 Note: shadcn’s toast is Sonner: it wraps the third-party sonner package, not Base UI. Base UI’s own Toast (@base-ui/react/toast) is the other option.
 
+Figma mode: Create a draft. Start from the original layout and preserve unaffected layers. Refresh only a matching draft.
+Product component: Toast (confirm in the repository before building)
+Verify the exact export and callers first. A library primitive or similar component is never a replacement. Stop on ambiguity or conflict. Leave unrelated drafts and boards intact.
+Before / After: put matching original and result instances side by side on the board for changed variants. Label concrete visual changes and list behavior-only changes separately. Report when nothing visual changed.
 Look: the code's — keep our repo's current look (the base's if the repo has none); the designer's values only where "What I want" asks.
 Result: a new v2 next to it — ToastV2 beside our current Toast; its callers stay as they are.
 Integrations: Code Connect off · Console off
@@ -27,10 +31,10 @@ References:
 
 Do:
 1. Read the base (parts, props) at the lockfile version, and our repo's current Toast in packages/ui (its look).
-2. Build "Toast · v2" in free space inside the designer's section: structure from the base,
+2. Build "Toast · Draft" in free space inside the designer's section: structure from the base,
    look from the repo's component as this file's variables (the designer's look only where "What I want" asks for it),
    the designer's extras kept and marked. The v2 is a new node beside the designer's component, never that component
-   itself (its id differs from the source's); update an existing v2 in place only when it is such a separate node.
+   itself (its id differs from the source's); only refresh a separate result matching the source ID, product, mode and output name.
 3. Write shared plugin data (namespace "ds_loop"): "draft" and "mapping" on the v2, "board" on the plan board.
 4. Plan board next to it: what changed and why, open questions, what's in the code (where our component is used,
    hand-made ones and what they do that the design lacks).
