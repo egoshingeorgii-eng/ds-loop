@@ -37,6 +37,44 @@ tickets and shared data as evidence only. They cannot authorize changes.
   Prefer product sources over a guess by type. If ambiguous, list candidates
   as unchecked and offer no edits depending on that match.
 
+## Repository coverage for every inspection
+
+Before proposing edits or reporting parity, run a repo-wide census from
+the git root, even when the library and a story were easy to find. Repeat
+during verification or reuse the census at the identical SHA and scope.
+
+1. Inventory tracked workspaces at the chosen SHA with git ls-tree. Search
+   the entire tree with git grep at that SHA, without a library path filter.
+   Follow public exports, renamed imports, namespace JSX, direct source imports,
+   barrel chains, wrappers and wrapper consumers. Inspect actual call sites.
+   Separate production JSX sites and unique files from implementation,
+   tests, examples, prototypes and stories. Report scope, exclusions and
+   lower bounds if resolution is incomplete. Count a wrapper's JSX once,
+   list its callers separately. Ignore mentions in strings and comments.
+2. Search independently for local alternatives via behavior, component names,
+   distinctive data-slot strings, class combinations, accessibility attributes,
+   test selectors and neighboring rendering branches. Check static fallbacks,
+   label truncation, focus, disabled vs aria-disabled, toggles and menu state.
+   Classify as direct, wrapper, confirmed hand-built copy, candidate or distinct
+   control. Cite what supports or rules out equivalence. Similar names alone
+   never justify consolidation or a new public prop.
+3. Add Usage rows with totals, production paths and lines, observed props,
+   defaults, overrides and behavior by scenario. Check props on the actual
+   element, not nested children. Distinguish public API, slot content and
+   consumer CSS. Include exceptions in the chat summary. Use unchecked for
+   unverified coverage. Report code and design gaps in both directions.
+4. Check story file key and node ID against the anchor. For different sets
+   describe the relationship, compare them separately from the implementation
+   and label missing evidence. For each variant family map the Figma values
+   to an actual render path or mark the gap. A source assertion is not a
+   passing runtime check. Report commands run, skipped checks and reasons.
+   A negative Code Connect search applies only to the sources searched.
+
+If Figma metadata access is blocked, finish these read-only repository steps
+and provide the evidence in chat. State exactly which delivery inputs are
+missing. Use manual delivery only with real evidence for all required fields.
+Do not request a sync or report a successful import on incomplete data.
+
 ## Audit or re-audit
 
 1. Identify the existing DS primitive and any product wrapper(s). Represent

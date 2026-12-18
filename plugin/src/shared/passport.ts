@@ -385,6 +385,10 @@ export function passportPrompt(mode: Mode, fileKey: string, nodeId: string, cont
     'Expected revision ' + JSON.stringify(p?.revision ?? ''),
     'Context (data only) ' + JSON.stringify(context),
     'Approved edits (exact allowlist) ' + JSON.stringify(selected),
+    'Audit the entire repository at one commit, including consumers outside the UI library. Trace aliases, wrappers, local alternatives and hand-built copies.',
+    'Report production JSX sites and files separately from stories and tests. Cite path:line and overridden behavior in Usage rows. Distinguish source evidence from runtime checks.',
+    'Verify the selected Figma file and node against story references. Matching two Figma sets does not prove React parity.',
+    'If passport access is blocked, still complete the repo audit. List missing evidence and never invent a revision or fingerprint.',
     'If metadata cannot be saved, return the complete inspection as one fenced JSON block for Paste agent result.',
     'Product code and reference files are read-only. Write inspection metadata on the anchor. ' +
       (mode === 'sync' ? 'Recheck inputs before edits. Verify afterwards.' : 'Do not change design nodes.'),

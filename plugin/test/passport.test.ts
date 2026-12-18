@@ -239,3 +239,10 @@ test('manual import accepts fenced JSON only for the selected anchor and current
   assert.deepEqual(p.inspection,i);
   assert.deepEqual(p.decisions,[]);
 });
+
+test('audit asks for a repository census and separates story evidence from React parity', () => {
+  const prompt = passportPrompt('audit', 'DsLoopExample', '3:4', '');
+  for (const term of ['entire repository', 'hand-built copies', 'JSX sites', 'Usage rows', 'runtime checks', 'Figma sets', 'passport access is blocked']) {
+    assert.ok(prompt.includes(term));
+  }
+});
