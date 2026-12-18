@@ -34,6 +34,7 @@ export type SelectionInfo =
       readonly passport?: Passport;
       readonly pendingAt?: string;
       readonly passportError?: string;
+      readonly evidenceNode?: string;
       readonly legacyStates?: States;
       readonly remote?: boolean;
       /** Component properties, for the plan prompt. */
@@ -117,6 +118,7 @@ export type UiToMain =
       readonly record: ComponentTypeRecord;
     }
   /** Select the node and zoom to it. */
+  | {type:'focus-evidence'; anchor:string; finding:string; nodeId:string}
   | { readonly type: 'show-node'; readonly nodeId: string }
   | { readonly type: 'save-file-key'; readonly fileKey: string }
   /** Start picking references for `subjectNodeId`: selection changes go to `pick-selection`, not `selection`. */

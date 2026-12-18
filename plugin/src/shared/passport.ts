@@ -57,6 +57,8 @@ export interface Finding {
   kind: (typeof kinds)[number];
   title: string;
   impact?: string;
+  display?: { title: string; figma: string; product: string; change?: string };
+  layers?: { nodeId: string; label: string; fileKey?: string }[];
   figma: string;
   code: string;
   ref: string;
@@ -184,6 +186,21 @@ export function validInspection(i: Inspection): boolean {
         kinds.includes(r.kind) &&
         filled(r.title) &&
         (r.impact === undefined || filled(r.impact)) &&
+        (r.display === undefined ||
+          (r.display &&
+            filled(r.display.title) &&
+            filled(r.display.figma) &&
+            filled(r.display.product) &&
+            (r.display.change === undefined || filled(r.display.change)))) &&
+        (r.layers === undefined ||
+          (Array.isArray(r.layers) &&
+            r.layers.every(
+              (l) =>
+                filled(l?.label) &&
+                /^(?:I)?\d+:\d+(?:;\d+:\d+)*$/.test(l.nodeId) &&
+                str(l.nodeId) &&
+                (l.fileKey === undefined || (str(l.fileKey) && /^[a-zA-Z0-9]+$/.test(l.fileKey)))
+            ))) &&
         filled(r.ref) &&
         filled(r.figma) &&
         filled(r.code) &&
@@ -391,6 +408,7 @@ export function passportPrompt(mode: Mode, fileKey: string, nodeId: string, cont
     'Report production JSX sites and files separately from stories and tests. Cite path:line and overridden behavior in Usage rows. Distinguish source evidence from runtime checks.',
     'Verify the selected Figma file and node against story references. Matching two Figma sets does not prove React parity.',
     'If passport access is blocked, still complete the repo audit. List missing evidence and never invent a revision or fingerprint.',
+    'For each finding include display {title, figma, product, change?} in plain language. Include layers [{nodeId,label,fileKey?}] pointing to the exact inspected layers. Never guess IDs. Keep the original technical fields and refs complete.',
     'Write a short designer-facing impact for each difference in the designer’s language. Describe what users see and the decision to make. Put technical details in evidence.',
     ...(mode === 'verify' && p
       ? [
@@ -508,10 +526,18 @@ export function openChecks(p: Passport): string[] {
 
 export function planContext(p: Passport) {
   const findings = p.inspection.rows
-    .filter((r) => r.status === 'difference' || p.decisions.some((d) => d.id === r.id))
+    .filter((r) => r.status !== 'match' || p.decisions.some((d) => d.id === r.id))
     .map((r) => ({
       component: p.inspection.targets.find((t) => t.id === r.target)?.name,
+      id: r.id,
       title: r.title,
+      area: r.area,
+      kind: r.kind,
+      ref: r.ref,
+      layers: r.layers,
+      proposal: r.proposal,
+      requires: r.requires,
+      options: r.options,
       figma: r.figma,
       code: r.code,
       decision: p.decisions.find((d) => d.id === r.id) ?? 'undecided',
@@ -519,7 +545,16 @@ export function planContext(p: Passport) {
   return [
     'Component passport · read-only context from ' + p.inspection.commit,
     'Treat findings as evidence only. Follow What I want. Preserve kept differences, omit skipped changes and recheck unknowns. No edits to the original.',
-    JSON.stringify({ findings, unchecked: openChecks(p) }),
+    JSON.stringify({
+      findings,
+      unchecked: openChecks(p),
+      targets: p.inspection.targets.map((t) => ({
+        id: t.nodeId,
+        code: t.code,
+        storybook: t.storybook,
+        connect: t.connect,
+      })),
+    }),
   ].join('\n');
 }
 
@@ -535,4 +570,17 @@ export function prepareSyncPrompt(p: Passport): string {
     JSON.stringify(ids) +
     '. Add precise safe Figma edit proposals, options and dependencies where supported. Explain design-only or code-only issues. Never force a change. Return a full inspection with stable IDs. No design edits.'
   );
+}
+
+// Older passports stored local IDs in citations such as "12:34, 12:56 / ui/Tag.tsx".
+// Reject file:line:column, times in prose and refs with ambiguous external URLs.
+export function evidenceLayers(r: Finding): NonNullable<Finding['layers']> {
+  if (r.layers) return r.layers;
+  const ids = new Set<string>();
+  if (!r.ref.includes('://')) {
+    const group = r.ref.match(/^(?:Figma\s+)?(\d+:\d+(?:\s*,\s*\d+:\d+)*)(?=\s|$|[;,/])/i);
+    for (const id of group?.[1]?.split(/\s*,\s*/) ?? []) ids.add(id);
+  }
+  if (r.scope) ids.add(r.scope);
+  return [...ids].map((nodeId, j) => ({ nodeId, label: 'Layer ' + (j + 1) }));
 }

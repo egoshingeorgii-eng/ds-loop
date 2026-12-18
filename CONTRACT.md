@@ -721,3 +721,25 @@ An **inspection** looks like this (synthetic, replace every example value).
 Each finding may include `impact`, a short, nonempty explanation in the
 designer's language for the review screen. Existing records without it
 fall back to a short proposal or the finding title.
+
+Designer-facing text is separate from the technical evidence. New agent
+runs supply these additional finding fields. Both remain optional for
+existing records.
+
+```json
+{
+  "display": {
+    "title": "Copying a tag",
+    "figma": "Turning the switch on prevents copying.",
+    "product": "Turning the switch on allows copying.",
+    "change": "Make the switch enable copying in Figma too."
+  },
+  "layers": [{"nodeId":"3:12","label":"Copy switch"}]
+}
+```
+
+When present, display requires title, figma and product. Change is optional.
+The UI uses impact for a short summary. The full figma, code, proposal, ref
+and approved decisions remain authoritative. Each layer requires nodeId and
+label. Omitted fileKey means the anchor file. External links use a separate
+fileKey and never resolve against local node IDs. Layer links grant no edits.

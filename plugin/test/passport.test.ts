@@ -274,3 +274,50 @@ test('follow-up includes buried uncertainties, preparation is read-only and rebu
   assert.match(prepareSyncPrompt(p), /differences: \["copy"\]/);
   assert.match(planContext(p), /Shared focus style/);
 });
+
+test('designer copy and layer links preserve the raw evidence for the agent', async () => {
+  const { evidenceLayers, planContext } = await import('../src/shared/passport.ts');
+  const i = sample();
+  const f = i.rows[0]!;
+  f.display = { title: 'Copying', figma: 'The switch turns copying off.', product: 'The switch allows copying.' };
+  f.layers = [{ nodeId: '3:7', label: 'Copy switch' }];
+  assert.ok(validInspection(i));
+  const text = planContext(mergeInspection(undefined, i, 'a'));
+  assert.ok(text.includes(f.ref) && text.includes(f.code) && text.includes('3:7'));
+  assert.deepEqual(evidenceLayers(f), f.layers);
+  f.layers[0]!.nodeId = 'not-a-layer';
+  assert.ok(!validInspection(i));
+  delete f.layers;
+  f.ref = '3:7, 3:8 / ui/Tag.tsx:7:1';
+  assert.deepEqual(
+    evidenceLayers(f).map((l) => l.nodeId),
+    ['3:7', '3:8']
+  );
+  f.ref = 'ui/Tag.tsx:7:1';
+  assert.deepEqual(evidenceLayers(f), []);
+});
+
+test('legacy citations focus only layers belonging to the reviewed components', async () => {
+  const w = world(),
+    i = sample();
+  const anchor = add(w, node(i.nodeId, 'COMPONENT_SET', 'Tag', w.page));
+  const child = add(w, node('3:7', 'COMPONENT', 'Small', anchor));
+  add(w, node('3:8', 'FRAME', 'Unrelated', w.page));
+  i.rows[0]!.ref = '3:7, 3:8 / ui/Tag.tsx';
+  anchor.setSharedPluginData('ds_loop', 'passport', JSON.stringify(mergeInspection(undefined, i, 'rev')));
+  w.page.selection = [anchor];
+  const app = openPlugin(w, i.fileKey);
+  await app.send({ type: 'ready' });
+  const msg = { type: 'focus-evidence', anchor: anchor.id, finding: i.rows[0]!.id };
+  await app.send({ ...msg, nodeId: '3:8' });
+  assert.equal(w.page.selection[0], anchor);
+  await app.send({ ...msg, nodeId: child.id });
+  assert.equal(w.page.selection[0], child);
+  await app.send({ type: 'refresh' });
+  const last = app.posted.filter((x) => x.type === 'selection').pop()!.selection as {
+    nodeId: string;
+    evidenceNode: string;
+  };
+  assert.equal(last.nodeId, anchor.id);
+  assert.equal(last.evidenceNode, child.id);
+});

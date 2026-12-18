@@ -10,7 +10,17 @@ const w = world();
 const i = sample();
 Object.assign(i.rows[0], {
   title: 'Copy behavior',
-  impact: 'The same switch has opposite meanings in Figma and code.',
+  impact: 'Turning the switch on stops copying in Figma but allows it in the product.',
+  display: {
+    title: 'Copying a tag',
+    figma: 'On means people can’t copy the tag.',
+    product: 'On lets people copy the tag.',
+    change: 'Make the switch work the same way in both places.',
+  },
+  layers: [
+    { nodeId: '3:7', label: 'Copy switch' },
+    { nodeId: '3:8', label: 'Tag label' },
+  ],
   figma: 'Disabled turns off copying and the hover effect.',
   code: 'The tag copies its value when copyable is true.',
   proposal: 'Rename Disabled to copyable and invert the values.',
@@ -20,6 +30,23 @@ Object.assign(i.rows[2], { title: 'Paired tags', impact: 'The product can show t
 Object.assign(i.rows[3], { title: 'Usage examples', impact: 'Add table and header examples to the library.' });
 i.rows.push({ ...i.rows[4], id: 'padding', title: 'Horizontal spacing', status: 'match', figma: '8px', code: '8px' });
 const tag = add(w, node('3:4', 'COMPONENT_SET', 'Tag', w.page));
+const variant = add(w, node('3:6', 'COMPONENT', 'Size=Small', tag));
+add(w, node('3:7', 'RECTANGLE', 'Copy switch', variant));
+add(w, node('3:8', 'TEXT', 'Tag label', variant));
+w.root.setSharedPluginData(
+  'ds_loop',
+  'profile',
+  JSON.stringify({
+    v: 1,
+    base: 'other',
+    baseLabel: 'Custom UI',
+    packages: [],
+    componentsPath: 'ui',
+    decidedBy: { how: 'picked', source: '', note: '' },
+    updatedAt: i.at,
+  })
+);
+tag.setSharedPluginData('ds_loop', 'type', JSON.stringify({ v: 1, type: 'Tag', how: 'typed' }));
 w.page.selection = [tag];
 const p = openPlugin(w, i.fileKey);
 const browser = await chromium.launch({
@@ -78,6 +105,16 @@ try {
   await frame.getByText('Continue to Rebuild').click();
   await frame.locator('[data-field="wantText"]').fill('Keep my layout');
   await shot('rebuild');
+  await frame.locator('[data-action="copy-prompt"]').click();
+  const plan = await frame.locator('[data-prompt]').inputValue();
+  assert.ok(plan.includes('Tag.tsx#TagProps') && plan.includes('Keep my layout'));
+  await frame.locator('[data-route="Create"]').click();
+  await shot('create');
+  await frame.locator('[data-type="Tooltip"]').click();
+  await frame.locator('[data-field="newWant"]').fill('Show a short hint when someone points at the icon.');
+  await shot('create-draft');
+  await frame.locator('[data-action="copy-new-prompt"]').click();
+  assert.ok((await frame.locator('[data-prompt]').inputValue()).includes('short hint'));
   await frame.locator('[data-route="Passport"]').click();
   await shot('review');
   await frame.locator('html').evaluate((el) => {
@@ -103,6 +140,19 @@ try {
     if (k === 0) {
       await item.locator('.ps-options').waitFor();
       await shot('detail');
+      await item.locator('.ps-proof summary').click();
+      await item.getByText('Tag label', { exact: true }).waitFor();
+      await frame.getByText('Back to Tag', { exact: true }).waitFor();
+      assert.equal(w.page.selection[0].id, '3:7');
+      await item.getByText('Tag label', { exact: true }).click();
+      await item.locator('.ps-proof button[aria-pressed="true"]').filter({ hasText: 'Tag label' }).waitFor();
+      await item.locator('.ps-proof').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      await shot('evidence');
+      assert.equal(w.page.selection[0].id, '3:8');
+      await frame.getByText('Back to Tag', { exact: true }).click();
+      await frame.locator('body').evaluate((el) => el.ownerDocument.defaultView.dispatchEvent(new Event('focus')));
+      await frame.getByText('Back to Tag', { exact: true }).waitFor({ state: 'hidden' });
+      assert.equal(w.page.selection[0].id, tag.id);
     }
     await item.locator('[data-choice="' + v + '"]').click();
   }

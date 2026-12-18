@@ -185,3 +185,24 @@ Preserve prior findings and IDs in a complete updated inspection. Reuse
 verified evidence only if its sources are unchanged. Record obstacles and
 what would resolve them. A prepare-sync request is an audit. Propose safe
 edits for the named differences without changing any design layers.
+
+### Write for the designer and the implementer separately
+
+Every finding needs both the raw fields and a `display` object (CONTRACT §6).
+Keep the designer's language throughout display, impact and layer labels.
+Use the language of the design brief or conversation. Write for someone
+looking at the screen. Describe the result of an action, the visual
+difference and why it matters. Use a short title, one short sentence on
+each side and a concrete choice. Keep uncertainty explicit. No file paths,
+JSX, CSS, variable names or source IDs in these sentences. For example,
+“Pressing Tab skips the remove button” is useful when verified. If only
+source was inspected say “We still need to try removing a tag with the
+keyboard.” Keep the wording faithful to the exact edit being authorized.
+
+Keep full API names, expected values, variants, affected paths and exact
+edit instructions in the technical fields. For each finding with Figma
+evidence, attach `layers` in order of relevance. Pick the actual variant
+or child that demonstrates the issue. Use a specific label such as “Small
+tag · remove button”. Confirm every ID from the file. Include fileKey on
+references outside the DS file. Do not point at a random component for
+a code-only finding. Preserve these links during follow-up and verification.

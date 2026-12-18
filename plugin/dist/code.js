@@ -132,7 +132,9 @@
       (t) => filled(t.name) && node(t.parentId) && (t.nodeId === "" || node(t.nodeId)) && (t.nodeId ? filled(t.fingerprint) : t.fingerprint === "") && filled(t.code) && filled(t.storybook) && filled(t.connect) && validStates(t.states) && i.rows.some((r) => r.target === t.id && (t.nodeId || r.edit === "create"))
     ) && i.rows.every((r) => {
       const t = i.targets.find((t2) => t2.id === r.target);
-      return t && areas.includes(r.area) && kinds.includes(r.kind) && filled(r.title) && (r.impact === void 0 || filled(r.impact)) && filled(r.ref) && filled(r.figma) && filled(r.code) && ["match", "difference", "unchecked"].includes(r.status) && (r.status !== "match" || ![r.figma, r.code, r.ref].some((x) => /^(?:unchecked|unknown|not checked|—|\?)$/i.test(x.trim()))) && (r.edit !== "docs" || r.area === "Documentation") && (r.scope === void 0 || r.edit === "docs" && node(r.scope) && filled(r.scopeFingerprint)) && (r.proposal === void 0 || filled(r.proposal)) && (r.edit === void 0 || r.status === "difference" && filled(r.proposal) && (r.edit === "create" ? !t.nodeId : r.edit === "docs" || r.edit === "update" && !!t.nodeId)) && (r.options === void 0 || r.edit && strings(r.options) && r.options.length >= 2 && unique(r.options)) && (r.requires === void 0 || strings(r.requires) && r.requires.every((id) => id !== r.id && i.rows.some((x) => x.id === id && x.edit)));
+      return t && areas.includes(r.area) && kinds.includes(r.kind) && filled(r.title) && (r.impact === void 0 || filled(r.impact)) && (r.display === void 0 || r.display && filled(r.display.title) && filled(r.display.figma) && filled(r.display.product) && (r.display.change === void 0 || filled(r.display.change))) && (r.layers === void 0 || Array.isArray(r.layers) && r.layers.every(
+        (l) => filled(l == null ? void 0 : l.label) && /^(?:I)?\d+:\d+(?:;\d+:\d+)*$/.test(l.nodeId) && str(l.nodeId) && (l.fileKey === void 0 || str(l.fileKey) && /^[a-zA-Z0-9]+$/.test(l.fileKey))
+      )) && filled(r.ref) && filled(r.figma) && filled(r.code) && ["match", "difference", "unchecked"].includes(r.status) && (r.status !== "match" || ![r.figma, r.code, r.ref].some((x) => /^(?:unchecked|unknown|not checked|—|\?)$/i.test(x.trim()))) && (r.edit !== "docs" || r.area === "Documentation") && (r.scope === void 0 || r.edit === "docs" && node(r.scope) && filled(r.scopeFingerprint)) && (r.proposal === void 0 || filled(r.proposal)) && (r.edit === void 0 || r.status === "difference" && filled(r.proposal) && (r.edit === "create" ? !t.nodeId : r.edit === "docs" || r.edit === "update" && !!t.nodeId)) && (r.options === void 0 || r.edit && strings(r.options) && r.options.length >= 2 && unique(r.options)) && (r.requires === void 0 || strings(r.requires) && r.requires.every((id) => id !== r.id && i.rows.some((x) => x.id === id && x.edit)));
     });
   }
   function validDecisions(ds) {
@@ -251,6 +253,17 @@
     if (data.basedOn !== revision || !revision && data.mode !== "audit")
       throw Error("This result is out of date. Run a new audit.");
     return data;
+  }
+  function evidenceLayers(r) {
+    var _a, _b;
+    if (r.layers) return r.layers;
+    const ids2 = /* @__PURE__ */ new Set();
+    if (!r.ref.includes("://")) {
+      const group = r.ref.match(/^(?:Figma\s+)?(\d+:\d+(?:\s*,\s*\d+:\d+)*)(?=\s|$|[;,/])/i);
+      for (const id of (_b = (_a = group == null ? void 0 : group[1]) == null ? void 0 : _a.split(/\s*,\s*/)) != null ? _b : []) ids2.add(id);
+    }
+    if (r.scope) ids2.add(r.scope);
+    return [...ids2].map((nodeId, j) => ({ nodeId, label: "Layer " + (j + 1) }));
   }
 
   // src/shared/draft.ts
@@ -558,8 +571,13 @@
     if (n.getSharedPluginData(NAMESPACE, Keys.passport) !== data) throw Error("Could not confirm the saved passport.");
     if (pendingAt) n.setSharedPluginData(NAMESPACE, Keys.inspection, "");
   }
+  var evidence;
+  var navigating = false;
   async function describeSelection() {
-    const selection = figma.currentPage.selection;
+    var _a, _b, _c;
+    const selected = figma.currentPage.selection;
+    if (evidence && (selected.length !== 1 || ((_a = selected[0]) == null ? void 0 : _a.id) !== evidence.nodeId || evidence.anchor.removed)) evidence = void 0;
+    const selection = evidence ? [evidence.anchor] : selected;
     const page = { id: figma.currentPage.id, name: figma.currentPage.name };
     if (selection.length === 0) return { kind: "none", page };
     const [first] = selection;
@@ -597,8 +615,9 @@
       remote: !!only.remote,
       legacyStates: validStates(legacy) ? legacy : void 0,
       name: only.name,
-      pageName: figma.currentPage.name,
-      pageId: figma.currentPage.id,
+      evidenceNode: evidence == null ? void 0 : evidence.nodeId,
+      pageName: (_b = evidence == null ? void 0 : evidence.page.name) != null ? _b : figma.currentPage.name,
+      pageId: (_c = evidence == null ? void 0 : evidence.page.id) != null ? _c : figma.currentPage.id,
       shape: only.type === "COMPONENT_SET" ? "set" : "single",
       variantCount: only.type === "COMPONENT_SET" ? only.children.length : 1,
       properties: propertiesOf(only),
@@ -776,6 +795,7 @@
   var selectionSeq = 0;
   var lastSelection = { kind: "none" };
   async function sendSelection() {
+    if (navigating) return;
     if (picking !== void 0) {
       sendPicked();
       return;
@@ -823,6 +843,7 @@
     figma.viewport.scrollAndZoomIntoView([node2]);
   }
   figma.ui.onmessage = async (msg) => {
+    var _a, _b, _c;
     switch (msg.type) {
       case "save-passport": {
         try {
@@ -865,7 +886,43 @@
       case "refresh":
         await sendSelection();
         return;
+      case "focus-evidence": {
+        if (navigating || lastSelection.kind !== "component" || lastSelection.nodeId !== msg.anchor) return;
+        const source = lastSelection;
+        const row = (_a = source.passport) == null ? void 0 : _a.inspection.rows.find((r) => r.id === msg.finding);
+        if (!row || !evidenceLayers(row).some((l) => l.nodeId === msg.nodeId && (!l.fileKey || l.fileKey === fileInfo().fileKey))) return;
+        const anchor = await figma.getNodeByIdAsync(msg.anchor);
+        const target = await figma.getNodeByIdAsync(msg.nodeId);
+        if (!anchor || anchor.type !== "COMPONENT_SET" && anchor.type !== "COMPONENT" || !target || target.type === "DOCUMENT" || target.type === "PAGE" || "remote" in target && target.remote) {
+          figma.notify("Layer unavailable. Run the audit again to update this link.");
+          return;
+        }
+        if (!row.layers && msg.nodeId !== row.scope) {
+          let parent = target;
+          const targets = source.passport.inspection.targets.map((t) => t.nodeId);
+          while (parent && !targets.includes(parent.id)) parent = parent.parent;
+          if (!parent) {
+            figma.notify("Could not verify this layer. Run the audit again.");
+            return;
+          }
+        }
+        navigating = true;
+        selectionSeq++;
+        try {
+          evidence = { anchor, nodeId: target.id, page: { id: (_b = source.pageId) != null ? _b : figma.currentPage.id, name: source.pageName } };
+          await showNode(target);
+          if (((_c = figma.currentPage.selection[0]) == null ? void 0 : _c.id) !== target.id) throw Error();
+        } catch (e) {
+          evidence = void 0;
+          figma.notify("Figma could not select this layer.");
+        } finally {
+          navigating = false;
+          await sendSelection();
+        }
+        return;
+      }
       case "show-node": {
+        evidence = void 0;
         const node2 = await figma.getNodeByIdAsync(msg.nodeId);
         if (node2 === null || node2.type === "PAGE" || node2.type === "DOCUMENT") {
           figma.notify("That layer is gone \u2014 it may have been deleted.");

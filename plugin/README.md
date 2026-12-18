@@ -225,3 +225,14 @@ results**. For plain text, **Copy JSON request** asks the same agent to convert
 its findings. Replace the reply with the resulting JSON and import again.
 Only the current component and revision are accepted. A pending result from
 Figma takes precedence.
+
+### Inspect a finding on the canvas
+
+Open **View evidence** to select and zoom to the first linked layer in
+the current file. Select a different layer by name, or use **Back to**
+to return to the reviewed component. The review stays open. Links to
+other files open separately. Code-only findings show source references.
+Older reports can use local IDs at the start of a citation if the layer
+belongs to a reviewed component. Run another audit for named links and
+designer-facing descriptions. The exact source values remain in evidence
+and agent prompts.

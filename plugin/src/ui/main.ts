@@ -29,7 +29,7 @@ import {
 } from '../shared/guessType.ts';
 import type { FileInfo, MainToUi, PickedNode, SelectionInfo, UiToMain } from '../shared/messages.ts';
 import { findDraft, type DraftLookup, type RowLine } from '../shared/draft.ts';
-import { buildCodePrompt, buildNewPlanPrompt, buildPlanPrompt, newComponentName, nodeUrl, parseFileKey, type V2Summary } from '../shared/prompt.ts';
+import { buildCodePrompt, buildNewPlanPrompt, buildPlanPrompt, nodeUrl, parseFileKey, type V2Summary } from '../shared/prompt.ts';
 import type { BaseSpec, PartSpec, PropSpec, ReadBaseError, WrapperPart } from '../shared/baseSpec.ts';
 import { readBase, type Cache, type FetchText } from '../shared/readBase.ts';
 import { buildProfile, componentsFolderFrom, componentsPathOf, detectionSummary } from '../shared/profile.ts';
@@ -501,6 +501,7 @@ function render() {
         .join('') +
       '</div>'
     : '';
+  app.classList.toggle('studio', !passport);
   let body: string;
   if (passport && sel.kind === 'component') {
     const legacy = state.draft?.sourceNodeId === sel.nodeId ? state.draft.legacyStates : undefined;
@@ -512,19 +513,9 @@ function render() {
         : '';
     body = hint + renderSetup();
   } else if (tabs && route === 'Create' && sel.kind === 'component') {
-    body = renderBaseStrip() + renderNothingSelected(createPlace(sel));
+    body = renderNothingSelected(createPlace(sel));
   } else {
     body = renderHome();
-  }
-  if (tabs && route==='Rebuild' && sel.kind==='component' && sel.passport && !sel.draftOf) {
-    const p=sel.passport;
-    const early = state.view==='setup' || !sel.stored || state.editingType;
-    const brief = `<div class="group"><b>Audit attached · ${esc(sel.name)}</b>
-      <p class="caption">The plan includes the findings and saved decisions. Describe the draft you want below.</p>
-      ${early ? `<label for="want-text">What I want</label>
-        <textarea id="want-text" class="want-text" data-field="wantText" rows="4" placeholder="What should change or stay the same?">${esc(requestFor(sel.nodeId).text)}</textarea>` : ''}
-      </div>`;
-    body=body.replace('<div class="screen">',()=>'<div class="screen">'+brief);
   }
   const html = nav + body;
   // The first click into the plugin focuses the window → refresh → the main
@@ -606,10 +597,13 @@ function renderSetup(): string {
   // Nothing new read on this screen yet: say where the saved answer came from.
   const saved = result === '' && state.profile !== undefined ? renderSavedSource(state.profile, s.choice) : '';
 
-  return `${renderSetupSelection(changing)}<div class="screen">
+  const selected = state.selection;
+  const intro = selected.kind==='component' && route==='Rebuild' && selected.passport && !selected.draftOf;
+  return `<div class="screen">
+    ${intro ? studioHeader('Rebuild',selected.name,'Audit attached')+briefField(selected) : ''}
     <div class="group">
-      <h1>What is the product built on?</h1>
-      <p class="muted">Asked once for this file. Libraries name their parts differently — a Radix tooltip has <code>Content</code>, Base UI has <code>Positioner</code> and <code>Popup</code> — so the v2 has to follow your code.</p>
+      <h1>Choose your UI library</h1>
+      <p class="muted">We’ll use its components for new designs. You only need to choose once per file.</p>
     </div>
 
     <div class="choices" role="radiogroup" aria-label="Base library">${rows}</div>
@@ -689,18 +683,21 @@ function renderSavedSource(p: ProjectProfile, choice: BaseId | undefined): strin
 }
 
 /** Setup asked with a component selected: show it was seen. */
-function renderSetupSelection(changing: boolean): string {
-  const sel = state.selection;
-  if (sel.kind === 'board') {
-    return `<div class="base-strip setup-selection"><span><strong>${esc(sel.name)}</strong> selected${changing ? '' : ' · one question before we start'}</span></div>`;
-  }
-  if (sel.kind !== 'component') return '';
-  const type = sel.stored?.type ?? guessType(sel.name);
-  const name = sel.draftOf ? `${sel.draftOf.name} · v2` : (type ?? sel.name);
-  const icon = sel.shape === 'set' ? ICON_SET : ICON_COMPONENT;
-  return `<div class="base-strip setup-selection">
-    ${icon}<span><strong>${esc(name)}</strong> selected${changing ? '' : ' · one question before we start'}</span>
-  </div>`;
+function studioHeader(symbol:'Create'|'Rebuild',name:string,sub:string){
+  return `<div class="ps-heading"><span class="ps-emblem">${icon(symbol)}</span><div><h2>${esc(name)}</h2><span class="caption">${esc(sub)}</span></div></div>`;
+}
+function briefField(sel:ComponentSel) {
+  return `<div class="group"><label class="want-label" for="want-text">What I want</label>
+    <textarea id="want-text" class="want-text" data-field="wantText" rows="4" spellcheck="true"
+      placeholder="What should change? What should stay the same?">${esc(requestFor(sel.nodeId).text)}</textarea></div>`;
+}
+function librarySettings() {
+  const p=state.profile;
+  if(!p) return '';
+  const failed=state.base.status==='error' && state.base.error.kind==='network';
+  return `<details class="studio-library" data-key="library" ${failed?'open':''}>
+    <summary>${icon('Rebuild')} Library settings <span class="caption">${esc(p.baseLabel)}</span>${icon('down')}</summary>
+    ${renderBaseStrip()}${renderBasePanel()}</details>`;
 }
 
 function renderBaseStrip(): string {
@@ -765,7 +762,7 @@ function renderHome(): string {
       : sel.kind === 'board'
         ? renderBoardSubject(sel)
         : renderNothingSelected(sel);
-  return `${renderBaseStrip()}${body}`;
+  return sel.kind==='component' && sel.draftOf || sel.kind==='board' ? renderBaseStrip()+body : body;
 }
 
 function renderSubject(sel: Extract<SelectionInfo, { kind: 'component' }>): string {
@@ -773,13 +770,6 @@ function renderSubject(sel: Extract<SelectionInfo, { kind: 'component' }>): stri
   // Picked under New component before selecting this one: that's the proposal.
   const fromTile = sel.stored === undefined ? state.newType : undefined;
   const guessed = fromTile ?? guessType(sel.name);
-  const current = sel.stored?.type ?? guessed;
-  const thumb = current && isKnown(current) ? GLYPHS[current] : '';
-  const meta =
-    sel.shape === 'set'
-      ? `${ICON_SET}Component set · ${sel.variantCount} variant${sel.variantCount === 1 ? '' : 's'}`
-      : `${ICON_COMPONENT}Component`;
-
   let question: string;
   if (sel.stored && !state.editingType) {
     question = `<div class="question">
@@ -806,19 +796,14 @@ function renderSubject(sel: Extract<SelectionInfo, { kind: 'component' }>): stri
     </div>`;
   }
 
+  const early=!sel.stored || state.editingType;
+  const meta=sel.passport ? 'Audit and decisions included' : 'Create a draft beside the original';
   return `<div class="screen">
-    <div class="subject">
-      <div class="thumb">${thumb || `<span class="caption">?</span>`}</div>
-      <div>
-        <div class="name">${esc(sel.name)}</div>
-        <div class="caption">${meta}</div>
-      </div>
-    </div>
-    ${sel.passport ? renderRequest(sel) : ''}
-    ${question}
+    ${studioHeader('Rebuild',sel.name,meta)}
+    ${early ? briefField(sel)+question : renderRequest(sel)}
+    ${!early ? question : ''}
     ${renderDraftSection(sel)}
-    ${sel.passport ? '' : renderRequest(sel)}
-    ${renderBasePanel()}
+    ${librarySettings()}
   </div>
   ${renderFoot(sel.stored !== undefined, undefined, sel)}`;
 }
@@ -930,7 +915,7 @@ function renderDraftSection(sel: ComponentSel): string {
     </section>
     ${codeStep(sel)}`;
   }
-  if (state.copied?.kind !== 'plan' || state.copied.forNode !== sel.nodeId) return codeStep(sel);
+  if (state.copied?.kind !== 'plan' || state.copied.forNode !== sel.nodeId) return '';
   return `<section class="draft-card" aria-live="polite">
     <div class="draft-head">
       <span class="draft-icon is-wait">${ICON_WAIT}</span>
@@ -976,15 +961,12 @@ function renderRequest(sel: ComponentSel): string {
     )
     .join('');
   return `<section class="want">
-    <label class="want-label" for="want-text">What I want</label>
-    <textarea id="want-text" class="want-text" data-field="wantText" rows="5" spellcheck="true"
-      placeholder="e.g. Keep my spacing. Add a close button in the header. Should the Compact density stay a popover?">${esc(r.text)}</textarea>
-    <p class="caption">In your own words, any language. The agent rebuilds ${esc(sel.name)} from the base and follows this.</p>
+    ${briefField(sel)}
     ${renderLook(r.look)}
     ${renderTarget(r.target)}
     <div class="refs">
-      <div class="sub-head"><span class="label">References</span><span class="caption">${r.references.length > 0 ? r.references.length : 'Optional'}</span></div>
-      ${refs ? `<ul class="ref-list">${refs}</ul>` : '<p class="caption">Frames to learn from: your other variants, a pasted screenshot of another product.</p>'}
+
+      ${refs ? `<ul class="ref-list">${refs}</ul>` : ''}
       <div><button class="btn btn-ghost" data-action="pick-refs">${ICON_PLUS}Add references</button></div>
     </div>
     ${renderPromptBox(sel)}
@@ -992,8 +974,8 @@ function renderRequest(sel: ComponentSel): string {
 }
 
 const LOOK_OPTIONS: readonly { readonly look: RequestLook; readonly label: string; readonly caption: string }[] = [
-  { look: 'repo', label: 'Code', caption: 'The v2 keeps the product’s current look. Ask for single changes in words above.' },
-  { look: 'designer', label: 'My design', caption: 'The v2 keeps the look you drew; the code changes to match.' },
+  { look: 'repo', label: 'Product', caption: 'Use the colors, spacing and type from the product.' },
+  { look: 'designer', label: 'My design', caption: 'Keep the styling of your selected component.' },
 ];
 
 /** Whose look the v2 keeps (CONTRACT §4a `request.look`): two options, the code's by default. */
@@ -1004,7 +986,7 @@ function renderLook(look: RequestLook): string {
   ).join('');
   return `<div class="look">
     <div class="look-row">
-      <span class="label" id="look-label">Keep the look of</span>
+      <span class="label" id="look-label">Style</span>
       <div class="seg" role="group" aria-labelledby="look-label">${buttons}</div>
     </div>
     <p class="caption">${esc(on?.caption ?? '')}</p>
@@ -1012,11 +994,11 @@ function renderLook(look: RequestLook): string {
 }
 
 const TARGET_OPTIONS: readonly { readonly target: RequestTarget; readonly label: string; readonly caption: string }[] = [
-  { target: 'v2', label: 'New v2', caption: 'The code gets a new v2 next to the current component. Nothing that uses the old one changes.' },
+  { target: 'v2', label: 'New v2', caption: 'Existing screens keep their current component.' },
   {
     target: 'existing',
     label: 'Update existing',
-    caption: 'The current component changes in place and keeps its API. The plan lists every place that uses it; a breaking change waits for your OK.',
+    caption: 'Update the component used by existing screens. Review any breaking changes first.',
   },
 ];
 
@@ -1029,7 +1011,7 @@ function renderTarget(target: RequestTarget): string {
   ).join('');
   return `<div class="look target">
     <div class="look-row">
-      <span class="label" id="target-label">Result</span>
+      <span class="label" id="target-label">Later in code</span>
       <div class="seg" role="group" aria-labelledby="target-label">${buttons}</div>
     </div>
     <p class="caption">${esc(on?.caption ?? '')}</p>
@@ -1085,7 +1067,8 @@ function renderPromptBox(sel: { readonly nodeId: string }): string {
       <p class="copy-status${c.ok ? ' is-ok' : ''}" role="status">${
         c.ok ? '✓ Copied — paste it to your agent' : 'Couldn’t copy automatically — click the text, then ⌘C.'
       }</p>
-      <textarea class="prompt-text" readonly rows="8" data-prompt spellcheck="false">${esc(c.text)}</textarea>
+      <details class="prompt-preview" data-key="preview" ${c.ok?'':'open'}><summary>View agent prompt</summary>
+      <textarea class="prompt-text" readonly rows="8" data-prompt spellcheck="false">${esc(c.text)}</textarea></details>
     </div>`);
   }
   if (state.file.how === 'pasted' && state.file.fileKey) {
@@ -1330,15 +1313,9 @@ function placeOf(sel: PlaceSel): { pageId: string; pageName: string; container: 
 }
 
 function renderNothingSelected(sel: PlaceSel): string {
-  const lead =
-    state.selection.kind === 'component'
-      ? '<div>New component on this page · ' + esc(state.selection.pageName) + '</div>'
-      : sel.kind === 'not-component'
-        ? `<div><div class="label">This isn’t a component</div><div class="caption">Select one component set to rebuild it — or a section or an empty frame to put a new one in.</div></div>`
-        : sel.kind === 'place'
-          ? `<div><div class="label">New component goes in “${esc(sel.name)}”</div><div class="caption">Pick its type below. Or select a component set to rebuild it.</div></div>`
-          : `<div><div class="label">Select a component set on the canvas</div><div class="caption">To audit or rebuild it. Or start a new one below — it goes on this page, or in a section you select.</div></div>`;
-
+  const destination = sel.kind==='place' ? sel.name : sel.page?.name;
+  const title = state.newType ? 'New '+state.newType : 'Create a component';
+  const lead = studioHeader('Create',title,sel.kind==='not-component'?'Select a section or click the canvas':destination?'In '+destination:'On this page');
   const selectedHidden =
     state.newType !== undefined && COMPONENT_TYPES.indexOf(state.newType as KnownType) >= COMMON_TILES;
   const all = state.showAllTypes || selectedHidden;
@@ -1350,39 +1327,39 @@ function renderNothingSelected(sel: PlaceSel): string {
   ).join('');
   const more = all
     ? ''
-    : `<button class="btn btn-ghost tiles-more" data-action="more-types">More types (${COMPONENT_TYPES.length - COMMON_TILES}): ${COMPONENT_TYPES.slice(COMMON_TILES).join(', ')}</button>`;
+    : `<button class="btn btn-ghost tiles-more" data-action="more-types">Show ${COMPONENT_TYPES.length - COMMON_TILES} more types ${icon('down')}</button>`;
 
   const want = state.newType
     ? `<section class="want">
         <label class="want-label" for="new-want">What I want</label>
         <textarea id="new-want" class="want-text" data-field="newWant" rows="4" spellcheck="true"
-          placeholder="e.g. Success, error and info kinds, each with an icon, title, description and a close button.">${esc(state.fields.newWant ?? '')}</textarea>
-        <p class="caption">In your own words, any language. The agent builds a new ${esc(state.newType)} from the base with the repo’s look and follows this.</p>
+          placeholder="Where will you use it? Which states and sizes do you need?">${esc(state.fields.newWant ?? '')}</textarea>
         ${renderPromptBox({ nodeId: NEW_KEY })}
       </section>`
     : '';
 
   return `<div class="screen">
-    <div class="prompt-empty">${ICON_CURSOR}${lead}</div>
-    <div class="group">
-      <div class="row"><span class="label" style="flex:1">New component</span><span class="caption">Start from the base library</span></div>
+    ${lead}
+    ${state.newType?`<div class="question confirmed-type"><span>Type · <b>${esc(state.newType)}</b></span>
+      <button class="link" data-action="pick-new" data-type="${esc(state.newType)}">Change</button></div>`: `<div class="group">
+      <span class="want-label">Choose a type</span>
       <div class="tiles">${tiles}</div>
       ${more}
       <div class="row">
-        <input class="input" data-field="newTypeText" list="known-types-new" placeholder="Something else? Type its name" value="${esc(state.fields.newTypeText ?? (state.newType && !isKnown(state.newType) ? state.newType : ''))}" />
+        <input class="input" data-field="newTypeText" list="known-types-new" placeholder="Or enter a custom type" value="${esc(state.fields.newTypeText ?? (state.newType && !isKnown(state.newType) ? state.newType : ''))}" />
         <button class="btn btn-secondary" data-action="set-new-typed">Set</button>
       </div>
       <datalist id="known-types-new">${COMPONENT_TYPES.map((t) => `<option value="${esc(t)}"></option>`).join('')}</datalist>
-    </div>
+    </div>`}
     ${want}
-    ${state.newType ? renderBasePanel() : ''}
+    ${librarySettings()}
   </div>
   ${renderNewFoot(sel)}`;
 }
 
 /** Why "Copy plan prompt" can't be used for a new component yet; undefined when it can. */
 function newBlocker(sel: PlaceSel): string | undefined {
-  if (state.newType === undefined) return 'Pick a type to start a new component — or select a component set to rebuild it.';
+  if (state.newType === undefined) return 'Choose a component type.';
   if (sel.kind === 'not-component') return 'Select a section or an empty frame to put it in — or nothing, for this page.';
   if (placeOf(sel) === undefined) return 'Click the canvas once, then come back — the plugin needs the page.';
   if (state.base.status === 'loading') return 'Reading the base…';
@@ -1398,7 +1375,7 @@ function renderNewFoot(sel: PlaceSel): string {
   const hint =
     blocker !== undefined
       ? esc(blocker)
-      : `Copies a prompt: a new <span class="label">${esc(newComponentName(state.newType ?? ''))}</span> from the base ${esc(where)}, and a plan.`;
+      : `New draft ${esc(where)}.`;
   return `<div class="foot">
     <span class="hint">${hint}${blocker === undefined ? reminderLine() : ''}</span>
     <button class="btn btn-primary" data-action="copy-new-prompt" ${blocker === undefined ? '' : 'disabled'}>Copy plan prompt</button>
@@ -1426,7 +1403,7 @@ function renderFoot(typeSet: boolean, newType?: string, sel?: ComponentSel): str
         : esc(blocker)
       : ready
         ? 'Updates the v2 and its plan with what you wrote.'
-        : 'Copies a prompt for your agent: a v2 next to yours, and a plan.';
+        : 'Your original stays unchanged.';
   return `<div class="foot">
     <span class="hint">${hint}${blocker === undefined ? reminderLine() : ''}</span>
     <button class="btn btn-primary" data-action="copy-prompt" ${blocker === undefined ? '' : 'disabled'}>Copy plan prompt</button>
@@ -1712,6 +1689,13 @@ app.addEventListener('click', (e) => {
   const el = (e.target as HTMLElement).closest<HTMLElement>('[data-action]');
   if (!el) return;
   const action = el.dataset.action;
+  if (action==='evidence' && state.selection.kind==='component') {
+    const row=state.selection.passport?.inspection.rows[Number(el.dataset.index)];
+    if(row && el.dataset.node && !(el.tagName==='SUMMARY' && el.parentElement?.hasAttribute('open'))) {
+      send({type:'focus-evidence',anchor:state.selection.nodeId,finding:row.id,nodeId:el.dataset.node});
+    }
+    return;
+  }
   if ((action==='decision' || action==='filter') && state.selection.kind==='component' && state.selection.passport) {
     const draft=editor(state.selection);
     if (action==='filter') {
@@ -1728,6 +1712,9 @@ app.addEventListener('click', (e) => {
     return;
   }
   if (action === 'route') {
+    if (state.selection.kind==='component' && state.selection.evidenceNode) {
+      send({type:'show-node',nodeId:state.selection.nodeId});
+    }
     route = el.dataset.route as Route;
     state.copied = undefined;
     render();
@@ -1815,6 +1802,7 @@ app.addEventListener('click', (e) => {
       delete state.fields.newTypeText;
       if (state.copied?.forNode === NEW_KEY) state.copied = undefined;
       render();
+      app.querySelector('.screen')?.scrollTo(0,0);
       return;
     }
     case 'copy-prompt':
@@ -1910,6 +1898,7 @@ app.addEventListener('click', (e) => {
       const t = resolveTypedType(fieldValue('newTypeText'));
       state.newType = t || undefined;
       render();
+      app.querySelector('.screen')?.scrollTo(0,0);
       return;
     }
   }

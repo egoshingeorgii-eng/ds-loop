@@ -1,4 +1,5 @@
 import {
+  evidenceLayers,
   mergeInspection,
   pastedInspection,
   readPassport,
@@ -119,8 +120,13 @@ async function savePassport(msg: Extract<UiToMain, { type: 'save-passport' }>) {
   if (pendingAt) n.setSharedPluginData(NAMESPACE, Keys.inspection, '');
 }
 
+// Keep the review anchored while the designer inspects another layer.
+let evidence: {anchor: Anchor; nodeId:string; page:{id:string;name:string}} | undefined;
+let navigating=false;
 async function describeSelection(): Promise<SelectionInfo> {
-  const selection = figma.currentPage.selection;
+  const selected=figma.currentPage.selection;
+  if(evidence && (selected.length!==1 || selected[0]?.id!==evidence.nodeId || evidence.anchor.removed)) evidence=undefined;
+  const selection=evidence ? [evidence.anchor] : selected;
   const page = { id: figma.currentPage.id, name: figma.currentPage.name };
   if (selection.length === 0) return { kind: 'none', page };
 
@@ -164,8 +170,9 @@ async function describeSelection(): Promise<SelectionInfo> {
     remote: !!only.remote,
     legacyStates: validStates(legacy) ? legacy : undefined,
     name: only.name,
-    pageName: figma.currentPage.name,
-    pageId: figma.currentPage.id,
+    evidenceNode:evidence?.nodeId,
+    pageName: evidence?.page.name ?? figma.currentPage.name,
+    pageId: evidence?.page.id ?? figma.currentPage.id,
     shape: only.type === 'COMPONENT_SET' ? 'set' : 'single',
     variantCount: only.type === 'COMPONENT_SET' ? only.children.length : 1,
     properties: propertiesOf(only),
@@ -369,6 +376,7 @@ function fileInfo(): FileInfo {
 let selectionSeq = 0;
 let lastSelection: SelectionInfo = { kind: 'none' };
 async function sendSelection() {
+  if (navigating) return;
   if (picking !== undefined) {
     sendPicked();
     return;
@@ -467,7 +475,41 @@ figma.ui.onmessage = async (msg: UiToMain) => {
     case 'refresh':
       await sendSelection();
       return;
+    case 'focus-evidence': {
+      if (navigating || lastSelection.kind!=='component' || lastSelection.nodeId!==msg.anchor) return;
+      const source=lastSelection;
+      const row=source.passport?.inspection.rows.find(r=>r.id===msg.finding);
+      if(!row || !evidenceLayers(row).some(l=>l.nodeId===msg.nodeId && (!l.fileKey || l.fileKey===fileInfo().fileKey))) return;
+      const anchor=await figma.getNodeByIdAsync(msg.anchor);
+      const target=await figma.getNodeByIdAsync(msg.nodeId);
+      if(!anchor || (anchor.type!=='COMPONENT_SET' && anchor.type!=='COMPONENT') ||
+        !target || target.type==='DOCUMENT' || target.type==='PAGE' || ('remote' in target && target.remote)) {
+        figma.notify('Layer unavailable. Run the audit again to update this link.');
+        return;
+      }
+      if(!row.layers && msg.nodeId!==row.scope){
+        let parent:BaseNode|null=target;
+        const targets=source.passport!.inspection.targets.map(t=>t.nodeId);
+        while(parent && !targets.includes(parent.id)) parent=parent.parent;
+        if(!parent) { figma.notify('Could not verify this layer. Run the audit again.'); return; }
+      }
+      navigating=true;
+      selectionSeq++;
+      try {
+        evidence={anchor,nodeId:target.id,page:{id:source.pageId ?? figma.currentPage.id,name:source.pageName}};
+        await showNode(target);
+        if(figma.currentPage.selection[0]?.id!==target.id) throw Error();
+      } catch {
+        evidence=undefined;
+        figma.notify('Figma could not select this layer.');
+      } finally {
+        navigating=false;
+        await sendSelection();
+      }
+      return;
+    }
     case 'show-node': {
+      evidence=undefined;
       const node = await figma.getNodeByIdAsync(msg.nodeId);
       if (node === null || node.type === 'PAGE' || node.type === 'DOCUMENT') {
         figma.notify('That layer is gone — it may have been deleted.');
