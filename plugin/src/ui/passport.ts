@@ -18,6 +18,9 @@ export interface Editor {
   message?: string;
   output?: string;
   busy?: boolean;
+  pasting?: boolean;
+  pasted?: string;
+  pasteError?: string;
 }
 export function editorFor(p?: Passport): Editor {
   return {
@@ -134,6 +137,18 @@ export function renderPassport(sel: Component, editor: Editor, fileInput: string
   const intro = `<div class="ps-heading"><div><div class="caption">Component passport</div><h2>${e(sel.name)}</h2></div>${btn('refresh', 'Refresh')}</div>`;
   if (sel.remote)
     return '<div class="screen passport">' + intro + 'Open the main component in its library to start an audit.</div>';
+  if (editor.pasting && !sel.pendingAt) {
+    return `<div class="screen passport">
+      <div class="ps-heading"><b>Paste agent result</b>${btn('back','Back')}</div>
+      <label for="agent-reply">${e(sel.name)} · Agent reply</label>
+      <textarea id="agent-reply" class="want-text" rows="8" data-field="passPaste" placeholder="Paste the agent’s JSON or text reply here…">${e(editor.pasted ?? '')}</textarea>
+      <p class="caption">JSON imports findings into this component’s passport. A text reply can be converted in the same chat. No design layers change.</p>
+      ${editor.pasteError ? '<p role="alert">'+e(editor.pasteError)+'</p>' : ''}
+      ${editor.pasted?.trim() && editor.pasteError ? btn('convert','Copy JSON request'):''}
+      ${editor.message ? '<p role="status">'+e(editor.message)+'</p>' : ''}
+      ${editor.output ? '<textarea readonly class="want-text" rows="4">'+e(editor.output)+'</textarea>':''}
+    </div><div class="foot ps-foot">${btn('manual','Import results',true,stop)}</div>`;
+  }
   const pending = sel.pendingAt;
   return `<div class="screen passport">${intro}
     ${fileInput}
@@ -161,10 +176,12 @@ export function renderPassport(sel: Component, editor: Editor, fileInput: string
       ${p ? btn('audit', 'Copy re-audit prompt', false, stop || hasEdits || !!pending) : ''}
     </details>
     ${p ? '<div class="row">' + btn('verify', 'Copy verify prompt', false, stop || hasEdits || !!pending || !!sel.passportError) + btn('report', 'Copy Linear report', false, hasEdits || !!pending) + '</div>' : ''}
-    <p class="caption">Paste the prompt into the agent in your product repo. Return here to import its results.</p>
+    ${!pending ? '<p class="caption">If the agent saved results in Figma, click Refresh. If it replied in chat, paste its answer below.</p>' : ''}
     </div>
     <div class="foot ps-foot">
-      ${editor.message && !editor.output ? '<p role="status">' + e(editor.message) + '</p>' : ''}
+      ${editor.message && !editor.output ? '<p style="flex-basis:100%" role="status">' + e(editor.message) + '</p>' : ''}
+      ${!pending && !hasEdits ? btn('paste','Paste agent result',false,stop):''}
+
       ${
         sel.pendingAt
           ? btn('import', 'Import results', true, stop)
@@ -172,7 +189,7 @@ export function renderPassport(sel: Component, editor: Editor, fileInput: string
             ? btn('audit', 'Copy audit prompt', true, stop)
             : hasEdits
               ? btn('discard', 'Discard') + btn('save', 'Save decisions', true, stop || !!sel.passportError)
-              : (block && !editor.message ? '<span class="hint">' + e(block) + '</span>' : '') +
+              : (block && changes(p).length && !editor.message ? '<span class="hint">' + e(block) + '</span>' : '') +
                 btn('sync', 'Copy sync prompt · ' + changes(p).length, true, stop || !!block || !!sel.passportError)
       }
     </div>`;

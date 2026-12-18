@@ -213,3 +213,12 @@ environment variables are `DS_LOOP_PLAYWRIGHT` (module entry path),
 `DS_LOOP_BROWSER` (Chromium executable) and `DS_LOOP_SHOTS` (output folder).
 This covers import, decisions, sync prompt, verification, report and
 navigation. It does not exercise a live agent or mutate a Figma file.
+
+### Import a chat response
+
+Use **Passport → Paste agent result** for an agent reply. Paste one complete
+inspection JSON object or a reply with one fenced JSON block. Click **Import
+results**. For plain text, **Copy JSON request** asks the same agent to convert
+its findings. Replace the reply with the resulting JSON and import again.
+Only the current component and revision are accepted. A pending result from
+Figma takes precedence.

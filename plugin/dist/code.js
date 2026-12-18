@@ -237,6 +237,16 @@
     }
     return __spreadProps(__spreadValues({}, p), { decisions: ds, revision });
   }
+  function pastedInspection(text, fileKey, nodeId, revision) {
+    var _a, _b;
+    const blocks = [...text.matchAll(/^```(?:json)?[ \t]*\r?\n([\s\S]*?)^```[ \t]*\r?$/gim)];
+    if (blocks.length > 1) throw Error("Paste only one result at a time.");
+    const data = parseStored(((_b = (_a = blocks[0]) == null ? void 0 : _a[1]) != null ? _b : text).trim());
+    if (!validInspection(data)) throw Error("This reply needs DS Loop JSON. Copy the request below into the same chat, then paste the returned JSON here.");
+    if (data.fileKey !== fileKey || data.nodeId !== nodeId) throw Error("This result belongs to a different file or component.");
+    if (data.basedOn !== revision || !revision && data.mode !== "audit") throw Error("This result is out of date. Run a new audit.");
+    return data;
+  }
 
   // src/shared/draft.ts
   var isObj = (x) => typeof x === "object" && x !== null;
@@ -527,7 +537,7 @@
     return { passport, pendingAt: i == null ? void 0 : i.at };
   }
   async function savePassport(msg) {
-    var _a;
+    var _a, _b;
     const n = await figma.getNodeByIdAsync(msg.nodeId);
     if (!n || n.type !== "COMPONENT" && n.type !== "COMPONENT_SET" || n.remote || lastSelection.kind !== "component" || lastSelection.nodeId !== n.id)
       throw Error("Select the original local component.");
@@ -535,7 +545,9 @@
     if (passportError || ((_a = passport == null ? void 0 : passport.revision) != null ? _a : "") !== msg.revision || pendingAt !== msg.importAt)
       throw Error(passportError || "Results changed. Refresh before saving.");
     const revision = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
-    const next = pendingAt ? mergeInspection(passport, parseStored(n.getSharedPluginData(NAMESPACE, Keys.inspection)), revision) : review(passport, msg.decisions, revision);
+    if (pendingAt && msg.pasted !== void 0) throw Error("A result is already waiting. Refresh first.");
+    const incoming = msg.pasted !== void 0 ? pastedInspection(msg.pasted, (_b = fileInfo().fileKey) != null ? _b : "", n.id, msg.revision) : pendingAt ? parseStored(n.getSharedPluginData(NAMESPACE, Keys.inspection)) : void 0;
+    const next = incoming ? mergeInspection(passport, incoming, revision) : review(passport, msg.decisions, revision);
     const data = JSON.stringify(next);
     n.setSharedPluginData(NAMESPACE, Keys.passport, data);
     if (n.getSharedPluginData(NAMESPACE, Keys.passport) !== data) throw Error("Could not confirm the saved passport.");

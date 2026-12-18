@@ -1,5 +1,6 @@
 import {
   mergeInspection,
+  pastedInspection,
   readPassport,
   review,
   validInspection,
@@ -105,8 +106,12 @@ async function savePassport(msg: Extract<UiToMain, { type: 'save-passport' }>) {
   if (passportError || (passport?.revision ?? '') !== msg.revision || pendingAt !== msg.importAt)
     throw Error(passportError || 'Results changed. Refresh before saving.');
   const revision = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
-  const next = pendingAt
-    ? mergeInspection(passport, parseStored(n.getSharedPluginData(NAMESPACE, Keys.inspection)) as Inspection, revision)
+  if (pendingAt && msg.pasted !== undefined) throw Error('A result is already waiting. Refresh first.');
+  const incoming = msg.pasted !== undefined
+    ? pastedInspection(msg.pasted, fileInfo().fileKey ?? '', n.id, msg.revision)
+    : pendingAt ? parseStored(n.getSharedPluginData(NAMESPACE, Keys.inspection)) as Inspection : undefined;
+  const next = incoming
+    ? mergeInspection(passport, incoming, revision)
     : review(passport!, msg.decisions, revision);
   const data = JSON.stringify(next);
   n.setSharedPluginData(NAMESPACE, Keys.passport, data);

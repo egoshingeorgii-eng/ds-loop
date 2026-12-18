@@ -127,3 +127,11 @@ data just before delivery. For a valid anchor, write only
 and confirm exact readback. Do not clear other keys. Give the anchor link,
 summary of findings and limitations, and direct the designer to Refresh →
 Import results in Passport. Decisions and report are handled by the plugin.
+
+### Manual delivery
+
+If the prompt requests manual delivery, skip all writes, including metadata.
+If saving metadata fails, offer the same fallback. Return the complete §6
+inspection as a single fenced JSON block for **Paste agent result**. Never
+invent missing anchor IDs, fingerprints or code evidence. If essential input
+is unavailable, explain what is missing instead of claiming a successful import.

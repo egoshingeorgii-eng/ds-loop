@@ -104,7 +104,7 @@ export type MainToUi =
   | { readonly type: 'cache-value'; readonly id: number; readonly value: unknown };
 
 export type UiToMain =
-  | { type: 'save-passport'; nodeId: string; revision: string; importAt?: string; decisions: Decision[] }
+  | { type: 'save-passport'; nodeId: string; revision: string; importAt?: string; pasted?: string; decisions: Decision[] }
   | { readonly type: 'ready' }
   /** The plugin window got focus again: re-read the selection and the draft. */
   | { readonly type: 'refresh' }

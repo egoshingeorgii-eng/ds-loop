@@ -47,9 +47,15 @@ try {
   await frame.locator('[data-field="passContext"]').fill(i.context);
   await act('audit');
   await shot('start');
-  tag.setSharedPluginData('ds_loop', 'inspection', JSON.stringify(i));
-  await act('refresh');
-  await act('import');
+  await act('paste');
+  const reply = frame.locator('#agent-reply');
+  await reply.fill('The copy flag is inverted.');
+  await act('manual');
+  await shot('paste');
+  await act('convert');
+  assert.equal(tag.getSharedPluginData('ds_loop', 'passport'), '');
+  await reply.fill('Here is the result.\n```json\n' + JSON.stringify(i) + '\n```');
+  await act('manual');
   await frame.getByText('Invert flag').waitFor();
   await shot('review');
   for (const [k, v] of ['apply', 'keep', 'apply', 'apply'].entries())

@@ -1,5 +1,5 @@
 import { editorFor, renderPassport, type Editor } from './passport.ts';
-import { passportPrompt, report, review } from '../shared/passport.ts';
+import { conversionPrompt, pastedInspection, passportPrompt, report, review } from '../shared/passport.ts';
 // Plugin UI (iframe). Plain DOM, no framework: "setup" (what the product is
 // built on), "home" (selection → type → "What I want" + references → Copy plan
 // prompt; the v2 and its plan board once the agent built them, or New
@@ -1869,9 +1869,21 @@ function passportAction(action: string, sel: ComponentSel) {
   draft.output = undefined;
   draft.message = undefined;
   try {
-    if (action === 'refresh') send({ type: 'refresh' });
+    if (action === 'paste' || action === 'back') {
+      draft.pasting = action === 'paste';
+      draft.pasteError = undefined;
+    } else if (action === 'convert') {
+      const text = conversionPrompt(state.file.fileKey!, sel.nodeId, draft.context, draft.pasted ?? '', p);
+      if (copyText(text)) draft.message = 'Request copied. Paste it into the same chat.';
+      else draft.output = text;
+    } else if (action === 'refresh') send({ type: 'refresh' });
     else if (action === 'discard') editors.delete(sel.nodeId);
-    else if (action === 'save' || action === 'import') {
+    else if (action === 'save' || action === 'import' || action === 'manual') {
+      if (action === 'manual') {
+        if (!draft.pasted?.trim()) throw Error('Paste the agent reply first.');
+        pastedInspection(draft.pasted, state.file.fileKey!, sel.nodeId, draft.revision);
+        draft.pasteError = undefined;
+      }
       if (action === 'save' && p) review(p, draft.decisions, p.revision);
       draft.busy = true;
       send({
@@ -1879,6 +1891,7 @@ function passportAction(action: string, sel: ComponentSel) {
         nodeId: sel.nodeId,
         revision: draft.revision,
         decisions: draft.decisions,
+        pasted: action === 'manual' ? draft.pasted : undefined,
         importAt: action === 'import' ? sel.pendingAt : undefined,
       });
     } else if (action === 'report' || action === 'audit' || action === 'sync' || action === 'verify') {
@@ -1901,10 +1914,12 @@ function passportAction(action: string, sel: ComponentSel) {
       if (!copied) draft.output = text;
     }
   } catch (err) {
-    draft.message = String(err);
+    if (action === 'manual') draft.pasteError = (err as Error).message;
+    else draft.message = String(err);
   }
   render();
-  if (draft.output) app.querySelector('.screen')?.scrollTo(0, 0);
+  if (action === 'paste') app.querySelector<HTMLTextAreaElement>('#agent-reply')?.focus();
+  if (draft.output || action === 'paste' || action === 'back') app.querySelector('.screen')?.scrollTo(0, 0);
 }
 app.addEventListener('change', (event) => {
   const el = event.target as HTMLSelectElement,
@@ -1933,6 +1948,13 @@ app.addEventListener('input', (e) => {
   const el = e.target as HTMLInputElement;
   const field = el.dataset.field;
   const sel = state.selection;
+  if (sel.kind === 'component' && field === 'passPaste') {
+    const draft = editor(sel);
+    draft.pasted = el.value;
+    draft.pasteError = draft.output = draft.message = undefined;
+    render();
+    return;
+  }
   if (sel.kind === 'component' && field === 'passContext') {
     editor(sel).context = el.value;
     return;

@@ -222,3 +222,20 @@ test('source selection exposes an existing v2 state matrix without creating a pa
   assert.deepEqual(JSON.parse(JSON.stringify(p.posted.find((m) => m.type === 'draft')?.legacyStates)), states);
   assert.equal(tag.getSharedPluginData('ds_loop', 'passport'), '');
 });
+
+test('manual import accepts fenced JSON only for the selected anchor and current revision', async () => {
+  const w = world(), i = sample();
+  const tag = add(w, node(i.nodeId, 'COMPONENT_SET', 'Tag', w.page));
+  w.page.selection = [tag];
+  const app = openPlugin(w, i.fileKey);
+  await app.send({ type: 'ready' });
+  const save = { type: 'save-passport', nodeId: tag.id, revision: '', decisions: [] };
+  for (const pasted of ['text', JSON.stringify({...i, nodeId:'4:5'}), JSON.stringify({...i, fileKey:'Other'}), JSON.stringify({...i, basedOn:'old'})]) {
+    await app.send({...save, pasted});
+    assert.equal(tag.getSharedPluginData('ds_loop', 'passport'), '');
+  }
+  await app.send({...save, pasted:'Reply\n```json\n'+JSON.stringify(i)+'\n```\nDone'});
+  const p = readPassport(tag.getSharedPluginData('ds_loop', 'passport'))!;
+  assert.deepEqual(p.inspection,i);
+  assert.deepEqual(p.decisions,[]);
+});
