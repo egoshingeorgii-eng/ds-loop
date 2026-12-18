@@ -90,6 +90,7 @@ try {
     });
   });
   const context = frame.locator('[data-field="passContext"]');
+  await shot('initial');
   await context.fill('Проверь размеры');
   await act('audit');
   const copied = await html.getAttribute('data-prompt-copy');
@@ -99,6 +100,8 @@ try {
   await context.fill(i.context);
   assert.equal(await frame.locator('[data-action="pass-paste"]').count(), 0);
   await act('audit');
+  await act('refresh');
+  await frame.getByText('No new results in Figma yet.').waitFor();
   await shot('start');
   await act('paste');
   const reply = frame.locator('#agent-reply');
@@ -116,7 +119,9 @@ try {
   await act('cancel');
   await act('verify');
   await act('cancel');
-  await frame.getByText('Continue to Rebuild').click();
+  await frame.getByText('Review 4 changes').click();
+  await frame.locator('[data-key="finding-0"][open]').waitFor();
+  await frame.locator('.ps-nav [data-route="Rebuild"]').click();
   await frame.locator('[data-field="wantText"]').fill('Keep my layout');
   await shot('rebuild');
   await frame.locator('[data-action="copy-prompt"]').click();
@@ -131,8 +136,8 @@ try {
   await frame.locator('[data-action="copy-prompt"]').click();
   const fresh = await frame.locator('[data-prompt]').inputValue();
   assert.ok(fresh.includes('Tag · Rebuild') && fresh.includes('Do not clone'));
-  await mode('update');
-  await frame.getByText('Review in Passport').waitFor();
+  assert.equal(await frame.locator('[data-mode="update"]').count(), 0);
+  await shot('scratch');
   await mode('draft');
   await frame.locator('[data-route="Create"]').click();
   await shot('create');
@@ -184,12 +189,16 @@ try {
   }
   await frame.locator('[data-field="passReason"][data-index="1"]').fill('Shared focus');
   await frame.locator('[data-pass="option"]').selectOption('Nested tags');
+  await shot('selected');
+  await act('confirm');
+  await shot('update');
+  await act('edit');
+  await act('confirm');
   await act('save');
   await frame.locator('[data-action="pass-sync"]').waitFor();
-  await frame.locator('.ps-nav [data-route="Rebuild"]').click();
-  await mode('update');
-  await shot('update');
-  await frame.locator('[data-action="update-original"]').click();
+  await shot('saved');
+  await act('sync');
+  await shot('sync');
   assert.match(await html.getAttribute('data-prompt-copy'), /^\[ds-loop v1 · sync\]/);
   await act('sync');
   await act('cancel');
@@ -224,6 +233,10 @@ try {
   await frame.locator('[data-key="latest"] summary').click();
   await frame.locator('.screen').evaluate((el) => (el.scrollTop = 0));
   await shot('after');
+  await act('results');
+  await frame.getByText('3 fixed · 1 remaining').waitFor();
+  await shot('results');
+  await act('overview');
   await act('report');
   await act('verify');
   assert.equal(pass().decisions.length, 1);
@@ -281,8 +294,33 @@ try {
   await frame.getByText('Not present').waitFor();
   writeDraft('TagV2');
   await refresh();
-  await frame.locator('[data-action="copy-code-prompt"]:enabled').click();
+  await mode('scratch');
+  await mode('draft');
+  await frame.getByText('Compare changes', { exact: true }).waitFor();
+  await shot('before-compare');
+  await frame.getByText('Compare changes', { exact: true }).click();
+  await frame.locator('.foot [data-action="copy-code-prompt"]:enabled').waitFor();
+  await shot('ready');
+  await frame.locator('.foot [data-action="copy-code-prompt"]').click();
+  await shot('code');
   assert.ok((await frame.locator('[data-prompt]').inputValue()).includes('Verified product target: ui/TagV2.tsx#TagV2'));
+  await frame.locator('.ps-nav [data-route="Passport"]').click();
+  tag.setSharedPluginData('ds_loop', 'inspection', JSON.stringify(i));
+  await refresh();
+  await frame.getByText('Copy new audit prompt').waitFor();
+  await shot('retry');
+  await act('audit');
+  await act('paste');
+  await reply.fill(JSON.stringify(i));
+  await act('manual');
+  await frame.getByText('Copy new audit prompt').click();
+  await act('paste');
+  await reply.fill(JSON.stringify({ ...i, basedOn: pass().revision, at: '2026-12-18T14:00:00Z' }));
+  await act('manual');
+  await frame.getByText('Review 3 changes').waitFor();
+  assert.equal(pass().decisions[0].choice, 'keep');
+  await shot('recovered');
+  assert.equal(tag.getSharedPluginData('ds_loop', 'inspection'), '');
   assert.deepEqual(errors, []);
   console.log(
     'Both bundles passed, including import, saved decisions, sync prompt, verification import, report, navigation'

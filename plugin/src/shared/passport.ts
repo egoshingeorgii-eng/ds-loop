@@ -478,19 +478,27 @@ export function report(p: Passport): string {
   return lines.join('\n');
 }
 
+export class ReplyError extends Error {
+  readonly recovery: 'convert' | 'audit';
+  constructor(recovery: 'convert' | 'audit', message: string) {
+    super(message);
+    this.recovery = recovery;
+  }
+}
+
 // Only import the observation, never an agent-supplied review or previous approvals.
 export function pastedInspection(text: string, fileKey: string, nodeId: string, revision: string): Inspection {
   const blocks = [...text.matchAll(/^```(?:json)?[ \t]*\r?\n([\s\S]*?)^```[ \t]*\r?$/gim)];
   if (blocks.length > 1) throw Error('Paste only one result at a time.');
   const data = parseStored((blocks[0]?.[1] ?? text).trim()) as Inspection;
   if (!validInspection(data))
-    throw Error(
+    throw new ReplyError('convert',
       'This reply needs DS Loop JSON. Copy the request below into the same chat, then paste the returned JSON here.'
     );
   if (data.fileKey !== fileKey || data.nodeId !== nodeId)
     throw Error('This result belongs to a different file or component.');
   if (data.basedOn !== revision || (!revision && data.mode !== 'audit'))
-    throw Error('This result is out of date. Run a new audit.');
+    throw new ReplyError('audit', 'This result is out of date. Request a new audit.');
   return data;
 }
 

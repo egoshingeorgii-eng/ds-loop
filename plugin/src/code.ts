@@ -89,7 +89,7 @@ function passportInfo(n: Anchor) {
       i.basedOn !== (passport?.revision ?? '') ||
       (!passport && i.mode !== 'audit'))
   ) {
-    return { passport, passportError: 'Invalid or stale agent result. Ask the agent to refresh the inspection.' };
+    return { passport, invalidInspection: true, passportError: 'Invalid or stale agent result. Request a fresh audit.' };
   }
   return { passport, pendingAt: i?.at };
 }
@@ -104,8 +104,10 @@ async function savePassport(msg: Extract<UiToMain, { type: 'save-passport' }>) {
     lastSelection.nodeId !== n.id
   )
     throw Error('Select the original local component.');
-  const { passport, pendingAt, passportError } = passportInfo(n);
-  if (passportError || (passport?.revision ?? '') !== msg.revision || pendingAt !== msg.importAt)
+  const { passport, pendingAt, passportError, invalidInspection } = passportInfo(n);
+  // A validated manual result can replace a rejected inspection, never an invalid passport.
+  const replacingInvalid = invalidInspection && msg.pasted !== undefined;
+  if ((passportError && !replacingInvalid) || (passport?.revision ?? '') !== msg.revision || pendingAt !== msg.importAt)
     throw Error(passportError || 'Results changed. Refresh before saving.');
   const revision = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
   if (pendingAt && msg.pasted !== undefined) throw Error('A result is already waiting. Refresh first.');
@@ -118,7 +120,7 @@ async function savePassport(msg: Extract<UiToMain, { type: 'save-passport' }>) {
   const data = JSON.stringify(next);
   n.setSharedPluginData(NAMESPACE, Keys.passport, data);
   if (n.getSharedPluginData(NAMESPACE, Keys.passport) !== data) throw Error('Could not confirm the saved passport.');
-  if (pendingAt) n.setSharedPluginData(NAMESPACE, Keys.inspection, '');
+  if (pendingAt || replacingInvalid) n.setSharedPluginData(NAMESPACE, Keys.inspection, '');
 }
 
 // Keep the review anchored while the designer inspects another layer.

@@ -19,11 +19,15 @@ export interface Editor {
   message?: string;
   output?: string;
   busy?: boolean;
+  confirming?: boolean;
+  showResults?: boolean;
+  checking?: boolean;
   filter?: Filter;
   waiting?: 'audit' | 'sync' | 'verify' | 'prepare' | false;
   pasting?: boolean;
   pasted?: string;
   pasteError?: string;
+  recovery?: 'audit' | 'convert';
 }
 export function editorFor(p?: Passport): Editor {
   return {
@@ -154,7 +158,7 @@ function row(r: Finding, index: number, p: Passport, editor: Editor, active?: st
   const option = (value: string, title: string) =>
     `<button type="button" data-action="decision" data-index="${index}" data-choice="${value}" aria-pressed="${d?.choice === value}">${title}</button>`;
   const choices = `<div class="ps-options" role="group" aria-label="Decision for ${e(title)}">
-    ${r.edit ? option('apply', 'Sync to Figma') : ''}${option('keep', 'Keep')}${option('skip', 'Skip')}
+    ${r.edit ? option('apply', 'Include in sync') : ''}${option('keep', 'Keep')}${option('skip', 'Skip')}
   </div>`;
   const target = p.inspection.targets.length > 1 ? e(t.name) + ' / ' : '';
   return `<details class="ps-finding" data-key="finding-${index}">
@@ -180,7 +184,7 @@ function row(r: Finding, index: number, p: Passport, editor: Editor, active?: st
   </details>`;
 }
 
-function findings(p: Passport, editor: Editor, ready: boolean, active?: string) {
+function findings(p: Passport, editor: Editor, ready: boolean, showFollowUp: boolean, active?: string) {
   const i = p.inspection;
   const checks = openChecks(p);
   const issues = i.rows.filter((r) => r.status === 'difference');
@@ -200,7 +204,7 @@ function findings(p: Passport, editor: Editor, ready: boolean, active?: string) 
             )
         )
       : [];
-  const followUp = checks.length ? btn('verify', 'Copy follow-up prompt', false, !ready) : '';
+  const followUp = checks.length && showFollowUp ? btn('verify', 'Copy follow-up prompt', false, !ready) : '';
   const headings = { difference: 'Review changes', unchecked: 'Needs verification', match: 'Matches' };
   return `<div class="ps-metrics" role="group" aria-label="Filter results">
     ${metric('difference', 'Changes', issues.length)}${metric('unchecked', 'To check', checks.length)}${metric('match', 'Matched', matches.length)}
@@ -213,7 +217,7 @@ function findings(p: Passport, editor: Editor, ready: boolean, active?: string) 
       ${!visible && !extra.length ? '<div class="ps-extra">' + ['No differences found', 'No outstanding checks', 'No confirmed matches'][['difference', 'unchecked', 'match'].indexOf(current)] + '</div>' : ''}</div>
     </section>
     ${current === 'difference' && pending.some((r) => !r.edit) ? '<div class="ps-line"><span>Missing edit proposals</span>' + btn('prepare', 'Prepare sync', false, !ready) + '</div>' : ''}
-    ${current !== 'unchecked' && checks.length ? '<div class="ps-line"><span>' + checks.length + ' left to check</span>' + followUp + '</div>' : ''}`;
+    ${current !== 'unchecked' && followUp ? '<div class="ps-line"><span>' + checks.length + ' left to check</span>' + followUp + '</div>' : ''}`;
 }
 
 function overview(p: Passport) {
@@ -244,32 +248,34 @@ export function renderPassport(sel: Component, editor: Editor, fileInput: string
   const p = sel.passport,
     hasEdits = dirty(editor, p);
   const stop = !!(editor.busy || fileInput || sel.remote);
-  const block = p ? syncBlocker(p) : '';
+  const block = p && !hasEdits ? syncBlocker(p) : '';
   const ready = !stop && !hasEdits && !sel.passportError;
-  const reviewing = p && !editor.waiting && !sel.pendingAt && !sel.remote;
+  const reviewing = p && !editor.waiting && !sel.pendingAt && !sel.remote && !editor.confirming && !editor.showResults && !sel.passportError;
   const back = sel.evidenceNode
     ? `<button class="link ps-back" data-action="show-node" data-node="${e(sel.nodeId)}">${icon('locate')} Back to ${e(sel.name)}</button>`
     : '';
   const intro = `<div class="ps-heading"><span class="ps-emblem">${icon('component')}</span>
-    <div><h2>${e(sel.name)}</h2><span class="caption">${p ? 'Audited ' + e(p.inspection.at.slice(0, 10)) : sel.variantCount + ' variants'}</span></div>
-    ${reviewing ? btn('audit', icon('again') + 'Run again', false, !ready) : ''}</div>`;
+    <div><h2>${e(sel.name)}</h2><span class="caption">${p ? 'Audited ' + e(p.inspection.at.slice(0, 10)) : sel.variantCount + (sel.variantCount === 1 ? ' variant' : ' variants')}</span></div>
+    ${reviewing ? btn('audit', icon('again') + 'Copy audit prompt', false, !ready) : ''}</div>`;
   if (sel.remote)
     return '<div class="screen passport">' + intro + 'Open the main component in its library to start an audit.</div>';
   if (editor.pasting && !sel.pendingAt) {
+    const action = editor.recovery === 'audit' ? btn('audit', 'Copy new audit prompt', true, stop)
+      : editor.recovery === 'convert' ? btn('convert', 'Copy JSON request', true, stop)
+      : btn('manual', 'Import results', true, stop || !editor.pasted?.trim());
     return `<div class="screen passport">
       <div class="ps-heading"><b>Paste agent result</b>${btn('back', 'Back')}</div>
       <label for="agent-reply">${e(sel.name)} · Agent reply</label>
       <textarea id="agent-reply" class="want-text" rows="8" data-field="passPaste" placeholder="Paste the agent’s JSON or text reply here…">${e(editor.pasted ?? '')}</textarea>
       <p class="caption">JSON imports findings into this component’s passport. A text reply can be converted in the same chat. No design layers change.</p>
       ${editor.pasteError ? '<p role="alert">' + e(editor.pasteError) + '</p>' : ''}
-      ${editor.pasted?.trim() && editor.pasteError ? btn('convert', 'Copy JSON request') : ''}
       ${editor.message ? '<p role="status">' + e(editor.message) + '</p>' : ''}
       ${editor.output ? '<textarea readonly class="want-text" rows="4">' + e(editor.output) + '</textarea>' : ''}
-    </div><div class="foot ps-foot">${btn('manual', 'Import results', true, stop)}</div>`;
+    </div><div class="foot ps-foot">${action}</div>`;
   }
   const status =
-    !editor.waiting && editor.message && !editor.output ? '<p role="status">' + e(editor.message) + '</p>' : '';
-  const error = sel.passportError ? '<p role="alert">' + e(sel.passportError) + '</p>' : '';
+    editor.message && !editor.output && !sel.pendingAt && !sel.invalidInspection ? '<p role="status">' + e(editor.message) + '</p>' : '';
+  const error = sel.passportError && !(sel.invalidInspection && editor.waiting === 'audit') ? '<p role="alert">' + e(sel.passportError) + '</p>' : '';
   const output = editor.output
     ? '<textarea readonly class="want-text" rows="4">' + e(editor.output) + '</textarea>'
     : '';
@@ -284,6 +290,9 @@ export function renderPassport(sel: Component, editor: Editor, fileInput: string
         (hasEdits ? '<p>Importing discards unsaved decisions.</p>' : ''),
       btn('import', 'Import results', true, stop)
     );
+  if (sel.invalidInspection && editor.waiting !== 'audit')
+    return panel('<p>Send a new audit prompt to your agent, then import the corrected reply.</p>',
+      btn('audit', 'Copy new audit prompt', true, stop));
   if (editor.waiting)
     return panel(
       `<div class="group"><b>${editor.waiting === 'sync' ? 'Sync prompt' : editor.waiting === 'verify' ? 'Follow-up prompt' : editor.waiting === 'prepare' ? 'Prepare sync' : 'Audit prompt'} · Waiting for results</b><p>Send the prompt in your product repo. Paste the reply here when it’s ready.</p></div>` +
@@ -311,21 +320,53 @@ export function renderPassport(sel: Component, editor: Editor, fileInput: string
       btn('audit', 'Copy audit prompt', true, stop)
     );
   const last = p.history[0];
+  const selected = changes({ ...p, decisions: editor.decisions });
+  const differences = p.inspection.rows.filter(r => r.status === 'difference');
+  const pending = differences.filter(r => !editor.decisions.some(d => d.id === r.id));
+  if (editor.confirming && hasEdits) {
+    const cards = selected.map(r => {
+      const option = editor.decisions.find(d => d.id === r.id)?.option;
+      const target = p.inspection.targets.find(t => t.id === r.target)!;
+      return `<div class="rb-row"><b>${e(target.name)} · ${e(r.display?.title ?? r.title)}</b>
+        <p>Before · ${e(r.display?.figma ?? r.figma)}</p>
+        <p>After · ${e(option || r.display?.change || r.proposal || r.code)}</p></div>`;
+    });
+    return panel(`<section class="group"><h3>Update the original in Figma</h3>
+      ${cards.join('')}<p>Save your decisions, then copy the sync prompt for your agent. Only the changes above will be applied.</p></section>`,
+      btn('edit', 'Back', false, stop) + btn('save', 'Save decisions', true, stop || !!sel.passportError));
+  }
+  if (last?.mode === 'sync' && editor.showResults)
+    return panel(`<section class="group"><h3>Sync results</h3>
+      <b>${last.resolved.length} fixed · ${differences.length} remaining</b>
+      ${last.resolved.map(title => '<p>' + e(title) + '</p>').join('')}
+      ${p.inspection.checks.map(check => '<p>' + e(check) + '</p>').join('')}</section>`,
+      btn('overview', 'Back to Passport', true));
+
   const count = changes(p).length;
-  const summary = `${findings(p, editor, ready, sel.evidenceNode)}
+  const offerResults = last?.mode === 'sync' && editor.showResults === undefined && !hasEdits && !count;
+  const result = last?.mode === 'sync'
+    ? `<div class="ps-line"><b>${last.resolved.length} fixed · ${differences.length} remaining</b>${offerResults ? '' : btn('results', 'View results')}</div>`
+    : '';
+  const summary = `${result}${findings(p, editor, ready, !!pending.length || !!count || offerResults, sel.evidenceNode)}
     ${block && count ? '<p role="alert">' + e(block) + '</p>' : ''}
     <section class="ps-tools">
       ${last && p.history.length > 1 ? '<details data-key="latest"><summary>Since last check · ' + last.resolved.length + ' fixed</summary>' + last.details.map((x) => '<p>' + e(x) + '</p>').join('') + '</details>' : ''}
       ${overview(p)}
       <details data-key="context"><summary>Audit context</summary><div class="group">${context}</div></details>
     </section>
-    ${openChecks(p).length ? '' : btn('verify', 'Copy verify prompt', false, !ready)}
     ${btn('report', icon('copy') + 'Copy Linear report', false, hasEdits)}`;
-  const rebuild = `<button class="btn ${count ? 'btn-secondary' : 'btn-primary'}" data-action="route" data-route="Rebuild">${count ? 'Rebuild' : 'Continue to Rebuild'} ${icon('arrow')}</button>`;
-  return panel(
-    summary,
-    hasEdits
-      ? btn('discard', 'Discard') + btn('save', 'Save decisions', true, stop || !!sel.passportError)
-      : rebuild + (count ? btn('sync', 'Copy sync prompt · ' + count, true, !ready || !!block) : '')
-  );
+  if (hasEdits) {
+    const label = selected.length === 1 ? 'Review 1 selected change' : 'Review ' + selected.length + ' selected changes';
+    return panel(summary, btn('discard', 'Discard', false, stop) +
+      (selected.length ? btn('confirm', label, true, stop || !!sel.passportError)
+        : btn('save', 'Save decisions', true, stop || !!sel.passportError)));
+  }
+  if (offerResults) return panel(summary, btn('results', 'View results', true));
+  if (count && !block) return panel(summary, btn('sync', 'Copy sync prompt · ' + count, true, !ready));
+  if (pending.length || (block && count)) {
+    const n = pending.length;
+    const label = n ? 'Review ' + n + (n === 1 ? ' change' : ' changes') : 'Review dependencies';
+    return panel(summary, btn('review', label, true, stop));
+  }
+  return panel(summary, btn('verify', openChecks(p).length ? 'Copy follow-up prompt' : 'Copy verify prompt', true, !ready));
 }

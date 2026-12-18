@@ -1,7 +1,7 @@
 import type { Passport } from './passport.ts';
 import type { ComponentTypeRecord } from './contract.ts';
 
-export type RebuildMode = 'update' | 'draft' | 'scratch';
+export type RebuildMode = 'draft' | 'scratch';
 export type Product = { type: string; ref: string };
 
 // Only a single implementation on the selected anchor can identify a product
@@ -22,6 +22,6 @@ export function rebuildType(name: string, stored?: ComponentTypeRecord, product?
   return stored?.type;
 }
 
-export function outputName(name: string, mode: Exclude<RebuildMode, 'update'>) {
+export function outputName(name: string, mode: RebuildMode) {
   return name + (mode === 'scratch' ? ' · Rebuild' : ' · Draft');
 }

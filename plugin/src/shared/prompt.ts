@@ -32,7 +32,7 @@ export interface SourceComponent {
 }
 
 export interface PlanPromptInput {
-  readonly mode?: Exclude<RebuildMode, 'update'>;
+  readonly mode?: RebuildMode;
   readonly product?: Product;
   readonly profile: ProjectProfile;
   readonly type: string;

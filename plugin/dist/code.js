@@ -250,19 +250,26 @@
     }
     return __spreadProps(__spreadValues({}, p), { decisions: ds, revision });
   }
+  var ReplyError = class extends Error {
+    constructor(recovery, message) {
+      super(message);
+      this.recovery = recovery;
+    }
+  };
   function pastedInspection(text, fileKey, nodeId, revision) {
     var _a, _b;
     const blocks = [...text.matchAll(/^```(?:json)?[ \t]*\r?\n([\s\S]*?)^```[ \t]*\r?$/gim)];
     if (blocks.length > 1) throw Error("Paste only one result at a time.");
     const data = parseStored(((_b = (_a = blocks[0]) == null ? void 0 : _a[1]) != null ? _b : text).trim());
     if (!validInspection(data))
-      throw Error(
+      throw new ReplyError(
+        "convert",
         "This reply needs DS Loop JSON. Copy the request below into the same chat, then paste the returned JSON here."
       );
     if (data.fileKey !== fileKey || data.nodeId !== nodeId)
       throw Error("This result belongs to a different file or component.");
     if (data.basedOn !== revision || !revision && data.mode !== "audit")
-      throw Error("This result is out of date. Run a new audit.");
+      throw new ReplyError("audit", "This result is out of date. Request a new audit.");
     return data;
   }
   function evidenceLayers(r) {
@@ -561,7 +568,7 @@
     const incoming = n.getSharedPluginData(NAMESPACE, Keys.inspection);
     const i = parseStored(incoming);
     if (incoming && (!validInspection(i) || i.fileKey !== file || i.nodeId !== n.id || i.basedOn !== ((_a = passport == null ? void 0 : passport.revision) != null ? _a : "") || !passport && i.mode !== "audit")) {
-      return { passport, passportError: "Invalid or stale agent result. Ask the agent to refresh the inspection." };
+      return { passport, invalidInspection: true, passportError: "Invalid or stale agent result. Request a fresh audit." };
     }
     return { passport, pendingAt: i == null ? void 0 : i.at };
   }
@@ -570,8 +577,9 @@
     const n = await figma.getNodeByIdAsync(msg.nodeId);
     if (!n || n.type !== "COMPONENT" && n.type !== "COMPONENT_SET" || n.remote || lastSelection.kind !== "component" || lastSelection.nodeId !== n.id)
       throw Error("Select the original local component.");
-    const { passport, pendingAt, passportError } = passportInfo(n);
-    if (passportError || ((_a = passport == null ? void 0 : passport.revision) != null ? _a : "") !== msg.revision || pendingAt !== msg.importAt)
+    const { passport, pendingAt, passportError, invalidInspection } = passportInfo(n);
+    const replacingInvalid = invalidInspection && msg.pasted !== void 0;
+    if (passportError && !replacingInvalid || ((_a = passport == null ? void 0 : passport.revision) != null ? _a : "") !== msg.revision || pendingAt !== msg.importAt)
       throw Error(passportError || "Results changed. Refresh before saving.");
     const revision = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
     if (pendingAt && msg.pasted !== void 0) throw Error("A result is already waiting. Refresh first.");
@@ -580,7 +588,7 @@
     const data = JSON.stringify(next);
     n.setSharedPluginData(NAMESPACE, Keys.passport, data);
     if (n.getSharedPluginData(NAMESPACE, Keys.passport) !== data) throw Error("Could not confirm the saved passport.");
-    if (pendingAt) n.setSharedPluginData(NAMESPACE, Keys.inspection, "");
+    if (pendingAt || replacingInvalid) n.setSharedPluginData(NAMESPACE, Keys.inspection, "");
   }
   var evidence;
   var navigating = false;

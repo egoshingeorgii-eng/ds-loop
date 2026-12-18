@@ -55,14 +55,13 @@ flowchart LR
    the product is built on: drop the component library's `package.json` (or a
    GitHub link to it) and it detects shadcn, Base UI, Radix, React Aria or MUI,
    with versions.
-2. **Choose the Figma result.** Update existing uses Passport sync and
-   applies only saved, approved edits to the original. Create a draft keeps
+2. **Choose the Figma result.** Create a draft keeps
    the layout in a separate `<Name> · Draft`. Rebuild from scratch builds
    `<Name> · Rebuild` from the product API and base primitives.
 3. **For a separate result**, check the product name, describe your changes
    and copy the plan prompt. The agent verifies the export and real uses,
    builds the result and adds a plan board with visual comparisons.
-4. **Compare before & after** in Rebuild. Pick a variant and click either
+4. **Compare changes** in Rebuild. Pick a variant and click either
    preview to locate it in Figma. Refine the brief and copy the prompt again
    to refresh the matching result.
 5. **Copy the code prompt.** The agent writes the component on the product's

@@ -34,6 +34,7 @@ export type SelectionInfo =
       readonly passport?: Passport;
       readonly pendingAt?: string;
       readonly passportError?: string;
+      readonly invalidInspection?: boolean;
       readonly evidenceNode?: string;
       readonly legacyStates?: States;
       readonly remote?: boolean;

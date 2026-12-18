@@ -37,22 +37,25 @@ code change, rebuild (below) and run the plugin again.
    checks show a dash. Filter the review with **Changes**, **To check**
    or **Matched**. Expand a finding to compare the two values. **View
    evidence** reveals the source. You can add notes on matched and unchecked items.
-4. Select **Sync to Figma**, **Keep** (explain why), **Skip** or leave a
+4. Click **Review changes** with the remaining count to open a difference.
+   Select **Include in sync**, **Keep** (explain why), **Skip** or leave a
    difference for later. Click a selected action again to clear it. Choose an architecture where requested.
-   **Save decisions** records these choices without changing the design.
+   Review the selected changes together. **Save decisions** records these choices without changing the design.
 5. **Copy sync prompt** includes only selected edits. The agent checks the
    revision, git commit, target fingerprints and dependencies before editing.
    It checks local instances, updates the selected nodes and checks the
    resulting design. The agent cannot guarantee remote consumer coverage.
-   Import the new results. Library publication remains manual.
-6. **Copy follow-up prompt** targets missing checks. **Run again** copies a
+   Import the new results and choose **View results** to see what was fixed.
+   Library publication remains manual.
+6. **Copy follow-up prompt** targets missing checks. **Copy audit prompt** copies a
    fresh audit prompt. **Prepare sync** requests safe proposals for differences
-   with no edits. **Continue to Rebuild** attaches the review and saved
+   with no edits. The **Rebuild** tab attaches the review and saved
    decisions to the draft plan alongside **What I want**. Re-auditing resets
    apply selections. **Copy Linear report** puts Markdown on your clipboard.
    No issue is posted. History retains the ten latest checks.
 7. If results are stale, reselect the original and refresh. Never import from
-   a copied component. Correct malformed agent results with a fresh audit.
+   a copied component. Use **Copy new audit prompt** for stale results and
+   **Copy JSON request** for a plain-text reply.
    Passport edits are regular Figma edits, subject to permissions and size
    limits. Keep refs short and use links for images.
 
@@ -92,8 +95,8 @@ See [agent workflow](../skill/passport.md) and [guard](../skill/passport-figma.j
     line under a row is the agent's note.
 11. Want changes? Edit **What I want** and **Copy plan prompt** again — the
     agent updates the same v2.
-12. Happy with the v2? On the **&lt;Name&gt; · v2 is ready** card, click **Copy
-    code prompt** (under the table). The prompt carries the links to your
+12. Click **Compare changes** to inspect the result. When ready, click
+    **Copy code prompt** in the footer. The prompt carries the links to your
     component, the v2 and the board, the table, your latest **What I want**
     and references, and **layout rules** read from the v2's auto layout
     (direction, hug / fill / fixed, wrap, gap, padding, text resizing — one
@@ -178,7 +181,7 @@ the agent finishing.
   v2's shape + properties line (read from the node, so a stale prompt is easy
   to spot), `profile.base` with the packages and their range, and asks the
   agent to ask for the branch / worktree before writing (never main).
-- **Copy code prompt** is on the v2 card; off with a reason when there is no
+- **Copy code prompt** appears after comparison or on the selected result; off with a reason when there is no
   v2 ("Run the plan prompt first"), no table yet, or no file link. It also
   saves `request`.
 - Layout rules: on every v2 lookup the main thread (`layoutOf` in `code.ts`)
