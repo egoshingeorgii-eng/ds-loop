@@ -5,51 +5,45 @@
 <h1 align="center">DS Loop</h1>
 
 <p align="center">
-  A Figma plugin and agent skill to audit components against product code, review differences, sync Figma and keep a component passport.
+  Compare Figma components with product code, sync the fixes you approve, and hand reviewed designs back to engineering.
 </p>
 
 ---
 
-## The problem
+## Passport · Find and fix drift
 
-A design system lives twice: as components in Figma and as components in code.
-The two drift. Figma gains parts the code never shipped; the code moves to a
-new base library while the Figma layers still describe the old one.
+The same switch can mean opposite things in Figma and in the product. In this
+example, turning on the copy switch disables copying in Figma and enables it
+in code. **Passport** surfaces the difference, links to the relevant layer and
+code, and lets you choose which changes to sync.
 
-AI agents can now write both sides, but they guess the mapping. Asked to
-build a component, an agent invents props, misses the library the product
-actually uses, and draws Figma layers that match nothing in code.
+| Review a difference | See what changed after sync |
+| --- | --- |
+| <img src="assets/readme/passport-review.png" width="340" alt="Passport compares the Tag copy switch in Figma and in the product and offers Include in sync, Keep and Skip."> | <img src="assets/readme/passport-verified.png" width="340" alt="Passport shows three fixed findings and one remaining difference, keyboard focus, with its Keep decision."> |
 
-## Start with a component passport
+*Screenshots show the DS Loop plugin running with a synthetic Tag component and example audit data.*
 
-Select a local component in the design system. **Passport** works before
-library setup. Copy the audit prompt to the agent in the product repository.
-It reads the implementation, any linked designs and the selected component,
-then writes its observations as metadata. Import the results to see evidence,
-including the existing States, Content and Keyboard matrix.
+1. Select a local component and **Copy audit prompt**. Run it with your agent
+   in the product repo, then import its findings. You can start before library setup.
+2. Review the evidence and save your decisions. In this example, the designer
+   syncs the copy behavior, paired tags and usage examples, and keeps the
+   existing Figma focus ring.
+3. **Copy sync prompt** sends the approved changes to your agent for an update
+   in Figma. Import the verification to see what was fixed and what still needs
+   a decision or a follow-up check. Passport also keeps recent history and can
+   copy a Markdown report.
 
-Review the proposed edits and save your decisions. A second prompt lets the
-agent sync the selected changes to Figma and check its work. This mode can
-update a component in place, create a related component and update examples.
-Product code stays read-only. Reopen the same component for verification,
-recent history or a Markdown report. [Passport walkthrough](plugin/README.md#component-passport)
-and [agent instructions](skill/passport.md).
+[Passport walkthrough](plugin/README.md#component-passport) · [Agent instructions](skill/passport.md)
 
-## Rebuild and Create
+## Rebuild · Compare variants before writing code
 
-DS Loop gives the agent the facts instead of a screenshot. The plugin reads
-what the product is built on, the agent reads the real sources at the real
-version, and both sides write to the same small data contract in the Figma file.
+Use **Rebuild** to explore a change in a separate Figma component. Preview the
+same variant before and after, then pass the approved result and its mapping
+to the agent implementing it in the product.
 
-```mermaid
-flowchart LR
-    A[Component in Figma] --> B[DS Loop plugin]
-    B -->|plan prompt| C[Agent + skill]
-    C --> D[v2 in Figma<br/>+ plan board]
-    D --> B
-    B -->|code prompt| E[Agent + skill]
-    E --> F[Component in code<br/>+ Storybook page]
-```
+| Choose a rebuild mode | Compare before and after |
+| --- | --- |
+| <img src="assets/readme/rebuild-brief.png" width="340" alt="Rebuild offers Create a draft and Rebuild from scratch, with a brief to keep the Tag layout and use product status colors."> | <img src="assets/readme/rebuild-compare.png" width="340" alt="Rebuild compares the small Tag variant with its draft, which adds a green status dot, and offers Copy code prompt."> |
 
 1. **Select a component set** in Figma and choose Rebuild. On the first run the plugin asks what
    the product is built on: drop the component library's `package.json` (or a
@@ -58,8 +52,8 @@ flowchart LR
 2. **Choose the Figma result.** Create a draft keeps
    the layout in a separate `<Name> · Draft`. Rebuild from scratch builds
    `<Name> · Rebuild` from the product API and base primitives.
-3. **For a separate result**, check the product name, describe your changes
-   and copy the plan prompt. The agent verifies the export and real uses,
+3. **Write the brief.** Check the product name, describe your changes and
+   copy the plan prompt. The agent verifies the export and real uses,
    builds the result and adds a plan board with visual comparisons.
 4. **Compare changes** in Rebuild. Pick a variant and click either
    preview to locate it in Figma. Refine the brief and copy the prompt again
@@ -77,6 +71,8 @@ flowchart LR
    blocks a draft built for another export. Without a verified target,
    confirm the product component and choose the later code result. Review
    breaking changes on the plan board before approving them.
+
+Use **Create** to start a new component from the configured base library.
 
 ## What's in the repo
 
@@ -132,10 +128,13 @@ cp ~/Documents/GitHub/ds-loop/skill/local.example.md ~/Documents/GitHub/ds-loop/
 `skill/local.md` is git-ignored, so internal paths and Figma file keys stay
 on your machine.
 
-### 4. Run Rebuild
+### 4. Run a workflow
 
-1. Select a component set, choose Rebuild, write what you want under **What I want**, add
-   reference frames if you have them.
+For an existing component, start with the [Passport walkthrough](plugin/README.md#component-passport).
+To make a separate design proposal, use Rebuild.
+
+1. Select a component set, choose **Rebuild** and describe your change under
+   **What I want**. Add reference frames if you have them.
 2. **Copy plan prompt**. Open Claude Code in your product repo, paste, send.
    The v2 and its plan board appear next to your component.
 3. Review in Figma; edit your words and copy the prompt again until the v2
