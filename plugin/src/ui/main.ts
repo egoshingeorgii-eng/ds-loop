@@ -1,5 +1,5 @@
 import { editorFor, renderPassport, type Editor } from './passport.ts';
-import { conversionPrompt, pastedInspection, passportPrompt, report, review } from '../shared/passport.ts';
+import { prepareSyncPrompt, planContext, conversionPrompt, pastedInspection, passportPrompt, report, review } from '../shared/passport.ts';
 // Plugin UI (iframe). Plain DOM, no framework: "setup" (what the product is
 // built on), "home" (selection → type → "What I want" + references → Copy plan
 // prompt; the v2 and its plan board once the agent built them, or New
@@ -157,11 +157,23 @@ function send(msg: UiToMain) {
 type Route = 'Passport' | 'Rebuild' | 'Create';
 let route: Route = 'Passport';
 const editors = new Map<string, Editor>();
+function waitingKey(sel:ComponentSel) {
+  return 'waiting:'+state.file.fileKey+':'+sel.nodeId;
+}
 function editor(sel: ComponentSel) {
   let draft = editors.get(sel.nodeId);
   if (!draft || draft.revision !== (sel.passport?.revision ?? '')) {
     draft = editorFor(sel.passport);
     editors.set(sel.nodeId, draft);
+    const current = draft;
+    if (state.file.fileKey) void storage.get(waitingKey(sel)).then(value=>{
+      const saved=value as {revision?:string; action?:string} | undefined;
+      if (current.waiting===undefined && saved?.revision===current.revision &&
+          (saved.action==='prepare'||saved.action==='sync'||saved.action==='verify'||saved.action==='audit')) {
+        current.waiting=saved.action;
+        render();
+      }
+    });
   }
   return draft;
 }
@@ -504,6 +516,16 @@ function render() {
   } else {
     body = renderHome();
   }
+  if (tabs && route==='Rebuild' && sel.kind==='component' && sel.passport && !sel.draftOf) {
+    const p=sel.passport;
+    const early = state.view==='setup' || !sel.stored || state.editingType;
+    const brief = `<div class="group"><b>Audit attached · ${esc(sel.name)}</b>
+      <p class="caption">The plan includes the findings and saved decisions. Describe the draft you want below.</p>
+      ${early ? `<label for="want-text">What I want</label>
+        <textarea id="want-text" class="want-text" data-field="wantText" rows="4" placeholder="What should change or stay the same?">${esc(requestFor(sel.nodeId).text)}</textarea>` : ''}
+      </div>`;
+    body=body.replace('<div class="screen">',()=>'<div class="screen">'+brief);
+  }
   const html = nav + body;
   // The first click into the plugin focuses the window → refresh → the main
   // thread replies with what the UI already shows. Replacing the DOM then,
@@ -792,9 +814,10 @@ function renderSubject(sel: Extract<SelectionInfo, { kind: 'component' }>): stri
         <div class="caption">${meta}</div>
       </div>
     </div>
+    ${sel.passport ? renderRequest(sel) : ''}
     ${question}
     ${renderDraftSection(sel)}
-    ${renderRequest(sel)}
+    ${sel.passport ? '' : renderRequest(sel)}
     ${renderBasePanel()}
   </div>
   ${renderFoot(sel.stored !== undefined, undefined, sel)}`;
@@ -1453,7 +1476,8 @@ function copyPrompt() {
     spec: state.base.status === 'ready' ? state.base.spec : undefined,
     request,
   });
-  copyAndShow('plan', sel.nodeId, text);
+  const evidence = sel.passport ? '\n\n'+planContext(sel.passport) : '';
+  copyAndShow('plan', sel.nodeId, text+evidence);
 }
 
 function createPlace(sel: ComponentSel): PlaceSel {
@@ -1869,7 +1893,11 @@ function passportAction(action: string, sel: ComponentSel) {
   draft.output = undefined;
   draft.message = undefined;
   try {
-    if (action === 'paste' || action === 'back') {
+    if (action==='cancel') {
+      draft.waiting=false;
+      draft.pasting=false;
+      void storage.set(waitingKey(sel),false);
+    } else if (action === 'paste' || action === 'back') {
       draft.pasting = action === 'paste';
       draft.pasteError = undefined;
     } else if (action === 'convert') {
@@ -1894,11 +1922,11 @@ function passportAction(action: string, sel: ComponentSel) {
         pasted: action === 'manual' ? draft.pasted : undefined,
         importAt: action === 'import' ? sel.pendingAt : undefined,
       });
-    } else if (action === 'report' || action === 'audit' || action === 'sync' || action === 'verify') {
+    } else if (action === 'report' || action === 'prepare' || action === 'audit' || action === 'sync' || action === 'verify') {
       const text =
         action === 'report'
           ? report(p!)
-          : passportPrompt(
+          : action === 'prepare' ? prepareSyncPrompt(p!) : passportPrompt(
               action,
               state.file.fileKey!,
               sel.nodeId,
@@ -1906,6 +1934,11 @@ function passportAction(action: string, sel: ComponentSel) {
               p
             );
       const copied = copyText(text);
+      if (action!=='report') {
+        draft.waiting=action;
+        void storage.set(waitingKey(sel),{revision:draft.revision,action});
+        send({type:'refresh'});
+      }
       draft.message = copied
         ? action === 'report'
           ? 'Report copied'
@@ -1919,7 +1952,7 @@ function passportAction(action: string, sel: ComponentSel) {
   }
   render();
   if (action === 'paste') app.querySelector<HTMLTextAreaElement>('#agent-reply')?.focus();
-  if (draft.output || action === 'paste' || action === 'back') app.querySelector('.screen')?.scrollTo(0, 0);
+  if (draft.output || (draft.waiting && !draft.pasting) || action === 'paste' || action === 'back') app.querySelector('.screen')?.scrollTo(0, 0);
 }
 app.addEventListener('change', (event) => {
   const el = event.target as HTMLSelectElement,

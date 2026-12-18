@@ -717,3 +717,7 @@ An **inspection** looks like this (synthetic, replace every example value).
   previous decisions along with value and state coverage changes. Only difference → match is a confirmed resolution.
   The current inspection holds the latest evidence. Avoid secrets, raw
   source, personal data and image bytes. Keep shared data compact.
+
+Each finding may include `impact`, a short, nonempty explanation in the
+designer's language for the review screen. Existing records without it
+fall back to a short proposal or the finding title.

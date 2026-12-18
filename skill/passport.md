@@ -163,8 +163,7 @@ and validator in plugin/src/shared/passport.ts. Re-read revision and pending
 data just before delivery. For a valid anchor, write only
 `anchor.setSharedPluginData('ds_loop','inspection',JSON.stringify(result))`
 and confirm exact readback. Do not clear other keys. Give the anchor link,
-summary of findings and limitations, and direct the designer to Refresh →
-Import results in Passport. Decisions and report are handled by the plugin.
+summary of findings and limitations, and direct the designer to Import results in Passport. Decisions and report are handled by the plugin.
 
 ### Manual delivery
 
@@ -173,3 +172,16 @@ If saving metadata fails, offer the same fallback. Return the complete §6
 inspection as a single fenced JSON block for **Paste agent result**. Never
 invent missing anchor IDs, fingerprints or code evidence. If essential input
 is unavailable, explain what is missing instead of claiming a successful import.
+
+### Designer review and follow-up
+
+Use short titles in the designer's language. For each difference add
+`impact`, one plain sentence about what people see, what is missing or what
+the designer should decide. Keep code, IDs and evidence in the detailed
+fields. Use separate unchecked rows for unknowns inside a known difference.
+
+For a follow-up with explicit unanswered checks, prioritize those checks.
+Preserve prior findings and IDs in a complete updated inspection. Reuse
+verified evidence only if its sources are unchanged. Record obstacles and
+what would resolve them. A prepare-sync request is an audit. Propose safe
+edits for the named differences without changing any design layers.

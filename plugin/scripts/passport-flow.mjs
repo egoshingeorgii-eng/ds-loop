@@ -45,6 +45,7 @@ try {
     assert.ok(await frame.locator('.screen').evaluate((s) => s.scrollWidth <= 340));
   };
   await frame.locator('[data-field="passContext"]').fill(i.context);
+  assert.equal(await frame.locator('[data-action="pass-paste"]').count(), 0);
   await act('audit');
   await shot('start');
   await act('paste');
@@ -56,16 +57,30 @@ try {
   assert.equal(tag.getSharedPluginData('ds_loop', 'passport'), '');
   await reply.fill('Here is the result.\n```json\n' + JSON.stringify(i) + '\n```');
   await act('manual');
-  await frame.getByText('Invert flag').waitFor();
+  await frame.locator('[data-key="comparison"]').waitFor();
+  assert.equal(await frame.locator('[data-action="pass-paste"]').count(), 0);
+  await act('audit');
+  await act('audit');
+  await act('cancel');
+  await act('verify');
+  await act('cancel');
+  await frame.getByText('Continue to Rebuild →').click();
+  await frame.locator('[data-field="wantText"]').fill('Keep my layout');
+  await shot('rebuild');
+  await frame.locator('[data-route="Passport"]').click();
   await shot('review');
+  await frame.locator('[data-key="comparison"] > summary').click();
   for (const [k, v] of ['apply', 'keep', 'apply', 'apply'].entries())
     await frame.locator('[data-pass="choice"][data-index="' + k + '"]').selectOption(v);
   await frame.locator('[data-field="passReason"][data-index="1"]').fill('Shared focus');
   await frame.locator('[data-pass="option"]').selectOption('Nested tags');
   await act('save');
   await act('sync');
+  await act('sync');
+  await act('cancel');
   const pass = () => JSON.parse(tag.getSharedPluginData('ds_loop', 'passport'));
   assert.equal(pass().decisions[1].reason, 'Shared focus');
+  await frame.locator('[data-key="comparison"] > summary').click();
   await frame.locator('[data-key="states-tag"] summary').click();
   await frame.locator('[data-key="states-tag"]').evaluate((el) => el.scrollIntoView({ block: 'center' }));
   await shot('states');
@@ -87,8 +102,9 @@ try {
       requires: undefined,
     };
   }
+  await act('sync');
   tag.setSharedPluginData('ds_loop', 'inspection', JSON.stringify(j));
-  await act('refresh');
+  await frame.locator('body').evaluate((el) => el.ownerDocument.defaultView.dispatchEvent(new Event('focus')));
   await act('import');
   await frame.locator('[data-key="latest"] summary').click();
   await frame.locator('.screen').evaluate((el) => (el.scrollTop = 0));
@@ -100,7 +116,7 @@ try {
   await frame.locator('[data-route="Create"]').click();
   await frame.locator('[data-route="Rebuild"]').click();
   await frame.locator('[data-route="Passport"]').click();
-  await frame.locator('[data-action="pass-sync"]').waitFor();
+  await frame.locator('[data-action="pass-paste"]').waitFor();
   assert.deepEqual(errors, []);
   console.log(
     'Both bundles passed, including import, saved decisions, sync prompt, verification import, report, navigation'

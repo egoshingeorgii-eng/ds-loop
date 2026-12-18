@@ -132,7 +132,7 @@
       (t) => filled(t.name) && node(t.parentId) && (t.nodeId === "" || node(t.nodeId)) && (t.nodeId ? filled(t.fingerprint) : t.fingerprint === "") && filled(t.code) && filled(t.storybook) && filled(t.connect) && validStates(t.states) && i.rows.some((r) => r.target === t.id && (t.nodeId || r.edit === "create"))
     ) && i.rows.every((r) => {
       const t = i.targets.find((t2) => t2.id === r.target);
-      return t && areas.includes(r.area) && kinds.includes(r.kind) && filled(r.title) && filled(r.ref) && filled(r.figma) && filled(r.code) && ["match", "difference", "unchecked"].includes(r.status) && (r.status !== "match" || ![r.figma, r.code, r.ref].some((x) => /^(?:unchecked|unknown|not checked|—|\?)$/i.test(x.trim()))) && (r.edit !== "docs" || r.area === "Documentation") && (r.scope === void 0 || r.edit === "docs" && node(r.scope) && filled(r.scopeFingerprint)) && (r.proposal === void 0 || filled(r.proposal)) && (r.edit === void 0 || r.status === "difference" && filled(r.proposal) && (r.edit === "create" ? !t.nodeId : r.edit === "docs" || r.edit === "update" && !!t.nodeId)) && (r.options === void 0 || r.edit && strings(r.options) && r.options.length >= 2 && unique(r.options)) && (r.requires === void 0 || strings(r.requires) && r.requires.every((id) => id !== r.id && i.rows.some((x) => x.id === id && x.edit)));
+      return t && areas.includes(r.area) && kinds.includes(r.kind) && filled(r.title) && (r.impact === void 0 || filled(r.impact)) && filled(r.ref) && filled(r.figma) && filled(r.code) && ["match", "difference", "unchecked"].includes(r.status) && (r.status !== "match" || ![r.figma, r.code, r.ref].some((x) => /^(?:unchecked|unknown|not checked|—|\?)$/i.test(x.trim()))) && (r.edit !== "docs" || r.area === "Documentation") && (r.scope === void 0 || r.edit === "docs" && node(r.scope) && filled(r.scopeFingerprint)) && (r.proposal === void 0 || filled(r.proposal)) && (r.edit === void 0 || r.status === "difference" && filled(r.proposal) && (r.edit === "create" ? !t.nodeId : r.edit === "docs" || r.edit === "update" && !!t.nodeId)) && (r.options === void 0 || r.edit && strings(r.options) && r.options.length >= 2 && unique(r.options)) && (r.requires === void 0 || strings(r.requires) && r.requires.every((id) => id !== r.id && i.rows.some((x) => x.id === id && x.edit)));
     });
   }
   function validDecisions(ds) {
@@ -242,9 +242,14 @@
     const blocks = [...text.matchAll(/^```(?:json)?[ \t]*\r?\n([\s\S]*?)^```[ \t]*\r?$/gim)];
     if (blocks.length > 1) throw Error("Paste only one result at a time.");
     const data = parseStored(((_b = (_a = blocks[0]) == null ? void 0 : _a[1]) != null ? _b : text).trim());
-    if (!validInspection(data)) throw Error("This reply needs DS Loop JSON. Copy the request below into the same chat, then paste the returned JSON here.");
-    if (data.fileKey !== fileKey || data.nodeId !== nodeId) throw Error("This result belongs to a different file or component.");
-    if (data.basedOn !== revision || !revision && data.mode !== "audit") throw Error("This result is out of date. Run a new audit.");
+    if (!validInspection(data))
+      throw Error(
+        "This reply needs DS Loop JSON. Copy the request below into the same chat, then paste the returned JSON here."
+      );
+    if (data.fileKey !== fileKey || data.nodeId !== nodeId)
+      throw Error("This result belongs to a different file or component.");
+    if (data.basedOn !== revision || !revision && data.mode !== "audit")
+      throw Error("This result is out of date. Run a new audit.");
     return data;
   }
 

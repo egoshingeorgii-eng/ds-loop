@@ -31,7 +31,7 @@ code change, rebuild (below) and run the plugin again.
    data. Use **Copy audit prompt** in your agent in the product repo.
    The agent needs access to that repo and the official Figma MCP. Task
    links require a corresponding integration or a pasted task description.
-3. **Refresh → Import results** saves the inspection on the anchor. Return to
+3. **Import results** saves the inspection on the anchor. Return to
    this same anchor for the group of related components. Each has an overview
    and a table of states, content and keyboard evidence. Missing Storybook
    checks show a dash. Expand a finding to see both values and the source.
@@ -44,8 +44,10 @@ code change, rebuild (below) and run the plugin again.
    It checks local instances, updates the selected nodes and checks the
    resulting design. The agent cannot guarantee remote consumer coverage.
    Import the new results. Library publication remains manual.
-6. **Copy verify prompt** checks again without editing layers. **Audit
-   context → Copy re-audit prompt** revisits scope. Re-auditing resets
+6. **Copy follow-up prompt** targets missing checks. **Run again** copies a
+   fresh audit prompt. **Prepare sync** requests safe proposals for differences
+   with no edits. **Continue to Rebuild** attaches the review and saved
+   decisions to the draft plan alongside **What I want**. Re-auditing resets
    apply selections. **Copy Linear report** puts Markdown on your clipboard.
    No issue is posted. History retains the ten latest checks.
 7. If results are stale, reselect the original and refresh. Never import from
@@ -216,7 +218,7 @@ navigation. It does not exercise a live agent or mutate a Figma file.
 
 ### Import a chat response
 
-Use **Passport → Paste agent result** for an agent reply. Paste one complete
+After copying a prompt, use **Passport → Paste agent result** for an agent reply. Paste one complete
 inspection JSON object or a reply with one fenced JSON block. Click **Import
 results**. For plain text, **Copy JSON request** asks the same agent to convert
 its findings. Replace the reply with the resulting JSON and import again.

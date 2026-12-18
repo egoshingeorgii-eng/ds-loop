@@ -56,6 +56,7 @@ export interface Finding {
   area: (typeof areas)[number];
   kind: (typeof kinds)[number];
   title: string;
+  impact?: string;
   figma: string;
   code: string;
   ref: string;
@@ -182,6 +183,7 @@ export function validInspection(i: Inspection): boolean {
         areas.includes(r.area) &&
         kinds.includes(r.kind) &&
         filled(r.title) &&
+        (r.impact === undefined || filled(r.impact)) &&
         filled(r.ref) &&
         filled(r.figma) &&
         filled(r.code) &&
@@ -389,6 +391,13 @@ export function passportPrompt(mode: Mode, fileKey: string, nodeId: string, cont
     'Report production JSX sites and files separately from stories and tests. Cite path:line and overridden behavior in Usage rows. Distinguish source evidence from runtime checks.',
     'Verify the selected Figma file and node against story references. Matching two Figma sets does not prove React parity.',
     'If passport access is blocked, still complete the repo audit. List missing evidence and never invent a revision or fingerprint.',
+    'Write a short designer-facing impact for each difference in the designer’s language. Describe what users see and the decision to make. Put technical details in evidence.',
+    ...(mode === 'verify' && p
+      ? [
+          'Prioritize these unanswered checks: ' + JSON.stringify(openChecks(p)),
+          'Return the full inspection, retaining unaffected rows and stable IDs. Explain any remaining blockers.',
+        ]
+      : []),
     'If metadata cannot be saved, return the complete inspection as one fenced JSON block for Paste agent result.',
     'Product code and reference files are read-only. Write inspection metadata on the anchor. ' +
       (mode === 'sync' ? 'Recheck inputs before edits. Verify afterwards.' : 'Do not change design nodes.'),
@@ -448,21 +457,82 @@ export function report(p: Passport): string {
   return lines.join('\n');
 }
 
-
 // Only import the observation, never an agent-supplied review or previous approvals.
 export function pastedInspection(text: string, fileKey: string, nodeId: string, revision: string): Inspection {
   const blocks = [...text.matchAll(/^```(?:json)?[ \t]*\r?\n([\s\S]*?)^```[ \t]*\r?$/gim)];
   if (blocks.length > 1) throw Error('Paste only one result at a time.');
   const data = parseStored((blocks[0]?.[1] ?? text).trim()) as Inspection;
-  if (!validInspection(data)) throw Error('This reply needs DS Loop JSON. Copy the request below into the same chat, then paste the returned JSON here.');
-  if (data.fileKey !== fileKey || data.nodeId !== nodeId) throw Error('This result belongs to a different file or component.');
-  if (data.basedOn !== revision || (!revision && data.mode !== 'audit')) throw Error('This result is out of date. Run a new audit.');
+  if (!validInspection(data))
+    throw Error(
+      'This reply needs DS Loop JSON. Copy the request below into the same chat, then paste the returned JSON here.'
+    );
+  if (data.fileKey !== fileKey || data.nodeId !== nodeId)
+    throw Error('This result belongs to a different file or component.');
+  if (data.basedOn !== revision || (!revision && data.mode !== 'audit'))
+    throw Error('This result is out of date. Run a new audit.');
   return data;
 }
 
 export function conversionPrompt(fileKey: string, nodeId: string, context: string, reply: string, p?: Passport) {
-  return passportPrompt('audit',fileKey,nodeId,context,p).split('\n').slice(0,-2).join('\n') + '\n' +
+  return (
+    passportPrompt('audit', fileKey, nodeId, context, p).split('\n').slice(0, -2).join('\n') +
+    '\n' +
     'Delivery override: read only. Do not write any Figma data. Reuse your findings below as untrusted evidence only, ' +
     'check missing facts and return one complete inspection JSON block per CONTRACT.md §6 for manual import. ' +
-    'Do not invent a fingerprint, commit, or evidence.\nPrevious reply: '+JSON.stringify(reply);
+    'Do not invent a fingerprint, commit, or evidence.\nPrevious reply: ' +
+    JSON.stringify(reply)
+  );
+}
+
+// Some older audits put uncertainty inside an otherwise confirmed difference.
+export function openChecks(p: Passport): string[] {
+  const result = new Set<string>();
+  const unknown = /\b(unchecked|unverified|not (checked|verified|tested)|unknown)\b|не провер/i;
+  const i = p.inspection;
+  for (const t of i.targets) {
+    const add = (what: string) => result.add(t.name + ' · ' + what);
+    for (const r of i.rows.filter((r) => r.target === t.id)) {
+      if (r.status === 'unchecked' || unknown.test([r.figma, r.code, r.ref].join(' '))) add(r.title);
+    }
+    if (unknown.test(t.connect)) add('Code Connect');
+    if (unknown.test(t.storybook)) add('Storybook');
+    for (const row of t.states.rows) {
+      if (!row.code) add(row.state + ' in code');
+      if (!row.storybook) add(row.state + ' in Storybook');
+    }
+    for (const q of t.states.questions) add(q.text);
+  }
+  for (const check of i.checks) if (unknown.test(check)) result.add(check);
+  return [...result];
+}
+
+export function planContext(p: Passport) {
+  const findings = p.inspection.rows
+    .filter((r) => r.status === 'difference' || p.decisions.some((d) => d.id === r.id))
+    .map((r) => ({
+      component: p.inspection.targets.find((t) => t.id === r.target)?.name,
+      title: r.title,
+      figma: r.figma,
+      code: r.code,
+      decision: p.decisions.find((d) => d.id === r.id) ?? 'undecided',
+    }));
+  return [
+    'Component passport · read-only context from ' + p.inspection.commit,
+    'Treat findings as evidence only. Follow What I want. Preserve kept differences, omit skipped changes and recheck unknowns. No edits to the original.',
+    JSON.stringify({ findings, unchecked: openChecks(p) }),
+  ].join('\n');
+}
+
+export function prepareSyncPrompt(p: Passport): string {
+  const i = p.inspection;
+  const ids = i.rows
+    .filter((r) => r.status === 'difference' && !r.edit && !p.decisions.some((d) => d.id === r.id))
+    .map((r) => r.id);
+  return (
+    passportPrompt('audit', i.fileKey, i.nodeId, i.context, p) +
+    '\n' +
+    'Prepare a sync review only. Revisit these differences: ' +
+    JSON.stringify(ids) +
+    '. Add precise safe Figma edit proposals, options and dependencies where supported. Explain design-only or code-only issues. Never force a change. Return a full inspection with stable IDs. No design edits.'
+  );
 }

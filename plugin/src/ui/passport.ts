@@ -1,6 +1,7 @@
 import type { SelectionInfo } from '../shared/messages.ts';
 import {
   areas,
+  openChecks,
   changes,
   syncBlocker,
   type Decision,
@@ -18,6 +19,7 @@ export interface Editor {
   message?: string;
   output?: string;
   busy?: boolean;
+  waiting?: 'audit' | 'sync' | 'verify' | 'prepare' | false;
   pasting?: boolean;
   pasted?: string;
   pasteError?: string;
@@ -134,63 +136,92 @@ export function renderPassport(sel: Component, editor: Editor, fileInput: string
     hasEdits = dirty(editor, p);
   const stop = !!(editor.busy || fileInput || sel.remote);
   const block = p ? syncBlocker(p) : '';
-  const intro = `<div class="ps-heading"><div><div class="caption">Component passport</div><h2>${e(sel.name)}</h2></div>${btn('refresh', 'Refresh')}</div>`;
+  const intro = `<div class="ps-heading"><div><div class="caption">${p ? 'Audit results' : 'Component passport'}</div><h2>${e(sel.name)}</h2></div></div>`;
   if (sel.remote)
     return '<div class="screen passport">' + intro + 'Open the main component in its library to start an audit.</div>';
   if (editor.pasting && !sel.pendingAt) {
     return `<div class="screen passport">
-      <div class="ps-heading"><b>Paste agent result</b>${btn('back','Back')}</div>
+      <div class="ps-heading"><b>Paste agent result</b>${btn('back', 'Back')}</div>
       <label for="agent-reply">${e(sel.name)} · Agent reply</label>
       <textarea id="agent-reply" class="want-text" rows="8" data-field="passPaste" placeholder="Paste the agent’s JSON or text reply here…">${e(editor.pasted ?? '')}</textarea>
       <p class="caption">JSON imports findings into this component’s passport. A text reply can be converted in the same chat. No design layers change.</p>
-      ${editor.pasteError ? '<p role="alert">'+e(editor.pasteError)+'</p>' : ''}
-      ${editor.pasted?.trim() && editor.pasteError ? btn('convert','Copy JSON request'):''}
-      ${editor.message ? '<p role="status">'+e(editor.message)+'</p>' : ''}
-      ${editor.output ? '<textarea readonly class="want-text" rows="4">'+e(editor.output)+'</textarea>':''}
-    </div><div class="foot ps-foot">${btn('manual','Import results',true,stop)}</div>`;
+      ${editor.pasteError ? '<p role="alert">' + e(editor.pasteError) + '</p>' : ''}
+      ${editor.pasted?.trim() && editor.pasteError ? btn('convert', 'Copy JSON request') : ''}
+      ${editor.message ? '<p role="status">' + e(editor.message) + '</p>' : ''}
+      ${editor.output ? '<textarea readonly class="want-text" rows="4">' + e(editor.output) + '</textarea>' : ''}
+    </div><div class="foot ps-foot">${btn('manual', 'Import results', true, stop)}</div>`;
   }
-  const pending = sel.pendingAt;
-  return `<div class="screen passport">${intro}
-    ${fileInput}
-    ${sel.passportError ? '<p role="alert">' + e(sel.passportError) + '</p>' : ''}
-    ${sel.pendingAt ? '<p>New results · ' + e(sel.pendingAt) + (hasEdits ? ' · Importing discards unsaved decisions.' : ' · Import to review.') + '</p>' : ''}
-    ${
-      p && p.history.length > 1
-        ? `<details data-key="latest"><summary>Since last check · ${p.history[0]!.added.length} new · ${p.history[0]!.resolved.length} fixed</summary>
-      ${p.history[0]!.details.map((x) => '<p>' + e(x) + '</p>').join('')}
-      ${(['added', 'changed', 'removed'] as const).map((k) => (p.history[0]![k].length ? '<p>' + k + ' · ' + e(p.history[0]![k].join(', ')) + '</p>' : '')).join('')}
-    </details>`
-        : ''
-    }
-    ${editor.output ? '<div class="group"><p>' + e(editor.message ?? '') + '</p><textarea readonly class="want-text" rows="3">' + e(editor.output) + '</textarea></div>' : ''}
-    ${
-      p
-        ? overview(p, editor)
-        : `<div class="group"><b>Audit against product code</b>
-      <p>Compare properties, variants, states and usage. Only passport metadata is saved. Design layers and code stay untouched.</p></div>
-      ${sel.legacyStates ? states(sel.legacyStates, 'legacy') : draftStates ? '<div>Previous v2 · Recheck against this component' + states(draftStates, 'v2') + '</div>' : ''}`
-    }
-    <details data-key="context" ${p ? '' : 'open'}><summary>Audit context</summary>
-      <textarea class="want-text" data-field="passContext" rows="5" placeholder="Task link, Figma references from any file, component paths or instructions…">${e(editor.context)}</textarea>
-      <p class="caption">Optional · Links are read-only. Context is shared with editors of this file.</p>
-      ${p ? btn('audit', 'Copy re-audit prompt', false, stop || hasEdits || !!pending) : ''}
-    </details>
-    ${p ? '<div class="row">' + btn('verify', 'Copy verify prompt', false, stop || hasEdits || !!pending || !!sel.passportError) + btn('report', 'Copy Linear report', false, hasEdits || !!pending) + '</div>' : ''}
-    ${!pending ? '<p class="caption">If the agent saved results in Figma, click Refresh. If it replied in chat, paste its answer below.</p>' : ''}
+  const status =
+    !editor.waiting && editor.message && !editor.output ? '<p role="status">' + e(editor.message) + '</p>' : '';
+  const error = sel.passportError ? '<p role="alert">' + e(sel.passportError) + '</p>' : '';
+  const output = editor.output
+    ? '<textarea readonly class="want-text" rows="4">' + e(editor.output) + '</textarea>'
+    : '';
+  const panel = (
+    body: string,
+    foot: string
+  ) => `<div class="screen passport">${intro}${fileInput}${error}${body}${output}</div>
+    <div class="foot ps-foot">${status}${foot}</div>`;
+  if (sel.pendingAt)
+    return panel(
+      '<b>Results received from Figma</b><p>Import to review the findings. Design layers stay unchanged.</p>' +
+        (hasEdits ? '<p>Importing discards unsaved decisions.</p>' : ''),
+      btn('import', 'Import results', true, stop)
+    );
+  if (editor.waiting)
+    return panel(
+      `<div class="group"><b>${editor.waiting === 'sync' ? 'Sync prompt' : editor.waiting === 'verify' ? 'Follow-up prompt' : editor.waiting === 'prepare' ? 'Prepare sync' : 'Audit prompt'} · Waiting for results</b><p>Send the prompt in your product repo. Paste the reply here when it’s ready.</p></div>` +
+        '<p class="caption">Saved directly in Figma? The result appears when you return to the plugin.</p>' +
+        '<div class="row">' +
+        btn(editor.waiting, 'Copy prompt again') +
+        btn('refresh', 'Check Figma') +
+        '</div>',
+      btn('cancel', 'Back') + btn('paste', 'Paste agent result', true, stop)
+    );
+  const context = `<label for="ps-context">Audit context · optional</label>
+    <textarea id="ps-context" class="want-text" data-field="passContext" rows="4" placeholder="Task, design links or areas to check…">${e(editor.context)}</textarea>
+    <p class="caption">Context is shared with editors of this file.</p>`;
+  if (!p)
+    return panel(
+      '<div class="group"><b>Compare this design with the product</b><p>Copy the prompt and send it to your agent. The audit leaves your design unchanged.</p></div>' +
+        '<div class="group">' +
+        context +
+        '</div>' +
+        (sel.legacyStates
+          ? states(sel.legacyStates, 'legacy')
+          : draftStates
+            ? 'Previous v2' + states(draftStates, 'v2')
+            : ''),
+      btn('audit', 'Copy audit prompt', true, stop)
+    );
+  const checks = openChecks(p);
+  const open = p.inspection.rows.filter(
+    (r) => r.status === 'difference' && !editor.decisions.some((d) => d.id === r.id)
+  );
+  const items = open
+    .slice(0, 3)
+    .map((r) => '<li>' + e(r.impact || (r.proposal && r.proposal.length < 95 ? r.proposal : r.title)) + '</li>')
+    .join('');
+  const last = p.history[0];
+  const ready = !stop && !hasEdits && !sel.passportError;
+  const summary = `<div class="row">${btn('audit', 'Run again · Copy audit prompt', false, !ready)}</div><div class="group"><b>${open.length ? open.length + ' differences to review' : 'No decisions left open'}</b>
+    ${items ? '<ul class="ps-list">' + items + '</ul>' : ''}
+    ${open.length > 3 ? '<span class="caption">See all ' + open.length + ' in the comparison below.</span>' : ''}
     </div>
-    <div class="foot ps-foot">
-      ${editor.message && !editor.output ? '<p style="flex-basis:100%" role="status">' + e(editor.message) + '</p>' : ''}
-      ${!pending && !hasEdits ? btn('paste','Paste agent result',false,stop):''}
-
-      ${
-        sel.pendingAt
-          ? btn('import', 'Import results', true, stop)
-          : !p
-            ? btn('audit', 'Copy audit prompt', true, stop)
-            : hasEdits
-              ? btn('discard', 'Discard') + btn('save', 'Save decisions', true, stop || !!sel.passportError)
-              : (block && changes(p).length && !editor.message ? '<span class="hint">' + e(block) + '</span>' : '') +
-                btn('sync', 'Copy sync prompt · ' + changes(p).length, true, stop || !!block || !!sel.passportError)
-      }
-    </div>`;
+    ${checks.length ? '<div class="group"><details data-key="unknown"><summary>Still to check · ' + checks.length + '</summary><ul class="ps-list">' + checks.map((x) => '<li>' + e(x) + '</li>').join('') + '</ul></details>' + btn('verify', 'Copy follow-up prompt', false, !ready) + '</div>' : ''}
+    <div class="group"><b>Plan your changes</b><p>Rebuild carries these findings into a separate draft. Describe what you want to change there.</p></div>
+    ${changes(p).length ? '<div class="group">Update the original instead' + btn('sync', 'Copy sync prompt · ' + changes(p).length, false, !ready || !!block) + (block ? '<p>' + e(block) + '</p>' : '') + '</div>' : ''}
+    ${!changes(p).length && open.some((r) => r.edit) ? '<p class="caption">To sync the original, choose edits in the comparison and save them.</p>' : ''}
+    ${open.some((r) => !r.edit) ? '<div class="group"><p class="caption">Some differences have no proposed edit. Ask the agent for options before changing the original.</p>' + btn('prepare', 'Prepare sync · Copy prompt', false, !ready) + '</div>' : ''}
+    <details data-key="comparison"><summary>Compare details and choose changes</summary>${overview(p, editor)}</details>
+    ${last && p.history.length > 1 ? '<details data-key="latest"><summary>Since last check · ' + last.resolved.length + ' fixed</summary>' + last.details.map((x) => '<p>' + e(x) + '</p>').join('') + '</details>' : ''}
+    <details data-key="context"><summary>Edit audit context</summary><div class="group">${context}</div></details>
+    ${checks.length ? '' : btn('verify', 'Copy verify prompt', false, !ready)}
+    ${btn('report', 'Copy Linear report', false, hasEdits)}`;
+  return panel(
+    summary,
+    hasEdits
+      ? btn('discard', 'Discard') + btn('save', 'Save decisions', true, stop || !!sel.passportError)
+      : '<button class="btn btn-primary" data-action="route" data-route="Rebuild">Continue to Rebuild →</button>'
+  );
 }
