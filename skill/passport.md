@@ -175,7 +175,7 @@ is unavailable, explain what is missing instead of claiming a successful import.
 
 ### Designer review and follow-up
 
-Use short titles in the designer's language. For each difference add
+Use short titles in the DS Loop interface language. For each difference add
 `impact`, one plain sentence about what people see, what is missing or what
 the designer should decide. Keep code, IDs and evidence in the detailed
 fields. Use separate unchecked rows for unknowns inside a known difference.
@@ -189,8 +189,13 @@ edits for the named differences without changing any design layers.
 ### Write for the designer and the implementer separately
 
 Every finding needs both the raw fields and a `display` object (CONTRACT §6).
-Keep the designer's language throughout display, impact and layer labels.
-Use the language of the design brief or conversation. Write for someone
+Use the DS Loop interface language from the prompt header for all
+human-readable inspection text, including display, impact, layer labels,
+proposals, options and questions. Default to English for older prompts.
+Apply this to reused findings and manual JSON delivery too. Never infer
+the interface language from chat, the brief or previous results. Preserve
+verbatim context, source names, quotes, identifiers and schema values.
+Chat replies follow the conversation language. Write for someone
 looking at the screen. Describe the result of an action, the visual
 difference and why it matters. Use a short title, one short sentence on
 each side and a concrete choice. Keep uncertainty explicit. No file paths,

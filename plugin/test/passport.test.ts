@@ -39,6 +39,25 @@ test('contract example, boolean states, question and evidence validation', () =>
   dup.rows[1]!.id = 'copy';
   assert.ok(!validInspection(dup));
 });
+test('inspection language follows the plugin UI independently of the brief and chat', async () => {
+  const { conversionPrompt, prepareSyncPrompt } = await import('../src/shared/passport.ts');
+  const p = review(mergeInspection(undefined, sample(), 'audit1'), decisions, 'r2');
+  const { fileKey, nodeId } = p.inspection;
+  const brief = 'Проверь размеры';
+  const audit = passportPrompt('audit', fileKey, nodeId, brief);
+  assert.match(audit, /DS Loop interface language: English/);
+  assert.ok(audit.includes(brief));
+  for (const prompt of [
+    passportPrompt('sync', fileKey, nodeId, '', p, 'ru-RU'),
+    passportPrompt('verify', fileKey, nodeId, '', p, 'ru'),
+    conversionPrompt(fileKey, nodeId, 'Check sizes', 'No mapping', p, 'ru'),
+    prepareSyncPrompt(p, 'ru'),
+  ]) {
+    assert.match(prompt, /DS Loop interface language: Russian/);
+    assert.match(prompt, /Keep chat replies in the conversation language/);
+  }
+});
+
 test('prompts separate scope, require architecture, consent and dependencies', () => {
   const p = mergeInspection(undefined, sample(), 'audit1');
   assert.match(passportPrompt('audit', 'DsLoopExample', '3:4', 'two references'), /Approved edits .*\[\]/);

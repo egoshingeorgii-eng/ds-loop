@@ -1918,7 +1918,7 @@ function passportAction(action: string, sel: ComponentSel) {
       draft.pasting = action === 'paste';
       draft.pasteError = undefined;
     } else if (action === 'convert') {
-      const text = conversionPrompt(state.file.fileKey!, sel.nodeId, draft.context, draft.pasted ?? '', p);
+      const text = conversionPrompt(state.file.fileKey!, sel.nodeId, draft.context, draft.pasted ?? '', p, document.documentElement.lang);
       if (copyText(text)) draft.message = 'Request copied. Paste it into the same chat.';
       else draft.output = text;
     } else if (action === 'refresh') send({ type: 'refresh' });
@@ -1943,12 +1943,13 @@ function passportAction(action: string, sel: ComponentSel) {
       const text =
         action === 'report'
           ? report(p!)
-          : action === 'prepare' ? prepareSyncPrompt(p!) : passportPrompt(
+          : action === 'prepare' ? prepareSyncPrompt(p!, document.documentElement.lang) : passportPrompt(
               action,
               state.file.fileKey!,
               sel.nodeId,
               action === 'audit' ? draft.context : p!.inspection.context,
-              p
+              p,
+              document.documentElement.lang
             );
       const copied = copyText(text);
       if (action!=='report') {

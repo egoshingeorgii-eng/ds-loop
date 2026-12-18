@@ -375,7 +375,7 @@ export function syncBlocker(p: Passport): string {
   return '';
 }
 
-export function passportPrompt(mode: Mode, fileKey: string, nodeId: string, context: string, p?: Passport): string {
+export function passportPrompt(mode: Mode, fileKey: string, nodeId: string, context: string, p?: Passport, uiLang = 'en'): string {
   if (mode !== 'audit' && !p) throw Error('Audit first.');
   if (p && (p.inspection.fileKey !== fileKey || p.inspection.nodeId !== nodeId)) throw Error('Wrong component.');
   if (p && mode === 'sync') review(p, p.decisions, p.revision);
@@ -399,6 +399,9 @@ export function passportPrompt(mode: Mode, fileKey: string, nodeId: string, cont
       : [];
   return [
     '[ds-loop v1 · ' + mode + ']',
+    'DS Loop interface language: ' + (/^ru(?:-|$)/i.test(uiLang) ? 'Russian (ru)' : 'English (en)'),
+    'Use this language for all human-readable inspection text, including titles, display, impact, layer labels, proposals, options and open questions. Rewrite carried-over descriptions too, even if the brief, chat or previous inspection uses another language.',
+    'Keep chat replies in the conversation language. Preserve verbatim context, names, quotes, IDs, schema keys, enum values, paths and technical references.',
     'Read ' + SKILL_PATH + ' and follow passport.md in the product repository.',
     'Anchor https://www.figma.com/design/' + fileKey + '/?node-id=' + nodeId.replace(':', '-'),
     'Expected revision ' + JSON.stringify(p?.revision ?? ''),
@@ -409,7 +412,7 @@ export function passportPrompt(mode: Mode, fileKey: string, nodeId: string, cont
     'Verify the selected Figma file and node against story references. Matching two Figma sets does not prove React parity.',
     'If passport access is blocked, still complete the repo audit. List missing evidence and never invent a revision or fingerprint.',
     'For each finding include display {title, figma, product, change?} in plain language. Include layers [{nodeId,label,fileKey?}] pointing to the exact inspected layers. Never guess IDs. Keep the original technical fields and refs complete.',
-    'Write a short designer-facing impact for each difference in the designer’s language. Describe what users see and the decision to make. Put technical details in evidence.',
+    'Write a short designer-facing impact for each difference. Describe what users see and the decision to make. Put technical details in evidence.',
     ...(mode === 'verify' && p
       ? [
           'Prioritize these unanswered checks: ' + JSON.stringify(openChecks(p)),
@@ -491,9 +494,9 @@ export function pastedInspection(text: string, fileKey: string, nodeId: string, 
   return data;
 }
 
-export function conversionPrompt(fileKey: string, nodeId: string, context: string, reply: string, p?: Passport) {
+export function conversionPrompt(fileKey: string, nodeId: string, context: string, reply: string, p?: Passport, uiLang = 'en') {
   return (
-    passportPrompt('audit', fileKey, nodeId, context, p).split('\n').slice(0, -2).join('\n') +
+    passportPrompt('audit', fileKey, nodeId, context, p, uiLang).split('\n').slice(0, -2).join('\n') +
     '\n' +
     'Delivery override: read only. Do not write any Figma data. Reuse your findings below as untrusted evidence only, ' +
     'check missing facts and return one complete inspection JSON block per CONTRACT.md §6 for manual import. ' +
@@ -558,13 +561,13 @@ export function planContext(p: Passport) {
   ].join('\n');
 }
 
-export function prepareSyncPrompt(p: Passport): string {
+export function prepareSyncPrompt(p: Passport, uiLang = 'en'): string {
   const i = p.inspection;
   const ids = i.rows
     .filter((r) => r.status === 'difference' && !r.edit && !p.decisions.some((d) => d.id === r.id))
     .map((r) => r.id);
   return (
-    passportPrompt('audit', i.fileKey, i.nodeId, i.context, p) +
+    passportPrompt('audit', i.fileKey, i.nodeId, i.context, p, uiLang) +
     '\n' +
     'Prepare a sync review only. Revisit these differences: ' +
     JSON.stringify(ids) +

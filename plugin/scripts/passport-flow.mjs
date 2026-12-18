@@ -82,7 +82,20 @@ try {
     if (process.env.DS_LOOP_SHOTS) await page.screenshot({ path: process.env.DS_LOOP_SHOTS + '/dsps-' + n + '.png' });
     assert.ok(await frame.locator('.screen').evaluate((s) => s.scrollWidth <= 340));
   };
-  await frame.locator('[data-field="passContext"]').fill(i.context);
+  const html = frame.locator('html');
+  await html.evaluate((el) => {
+    el.ownerDocument.addEventListener('copy', () => {
+      el.dataset.promptCopy = el.ownerDocument.activeElement.value;
+    });
+  });
+  const context = frame.locator('[data-field="passContext"]');
+  await context.fill('Проверь размеры');
+  await act('audit');
+  const copied = await html.getAttribute('data-prompt-copy');
+  assert.match(copied, /DS Loop interface language: English/);
+  assert.ok(copied.includes('Проверь размеры'));
+  await act('cancel');
+  await context.fill(i.context);
   assert.equal(await frame.locator('[data-action="pass-paste"]').count(), 0);
   await act('audit');
   await shot('start');
