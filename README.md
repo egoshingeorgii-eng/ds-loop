@@ -5,7 +5,7 @@
 <h1 align="center">DS Loop</h1>
 
 <p align="center">
-  A Figma plugin and an agent skill that rebuild a design-system component on the product's real base library, in Figma and in code, from one selection.
+  A Figma plugin and agent skill to audit components against product code, review differences, sync Figma and keep a component passport.
 </p>
 
 ---
@@ -20,7 +20,22 @@ AI agents can now write both sides, but they guess the mapping. Asked to
 build a component, an agent invents props, misses the library the product
 actually uses, and draws Figma layers that match nothing in code.
 
-## How DS Loop closes the loop
+## Start with a component passport
+
+Select a local component in the design system. **Passport** works before
+library setup. Copy the audit prompt to the agent in the product repository.
+It reads the implementation, any linked designs and the selected component,
+then writes its observations as metadata. Import the results to see evidence,
+including the existing States, Content and Keyboard matrix.
+
+Review the proposed edits and save your decisions. A second prompt lets the
+agent sync the selected changes to Figma and check its work. This mode can
+update a component in place, create a related component and update examples.
+Product code stays read-only. Reopen the same component for verification,
+recent history or a Markdown report. [Passport walkthrough](plugin/README.md#component-passport)
+and [agent instructions](skill/passport.md).
+
+## Rebuild and Create
 
 DS Loop gives the agent the facts instead of a screenshot. The plugin reads
 what the product is built on, the agent reads the real sources at the real
@@ -36,20 +51,19 @@ flowchart LR
     E --> F[Component in code<br/>+ Storybook page]
 ```
 
-1. **Select a component set** in Figma. On the first run the plugin asks what
+1. **Select a component set** in Figma and choose Rebuild. On the first run the plugin asks what
    the product is built on: drop the component library's `package.json` (or a
    GitHub link to it) and it detects shadcn, Base UI, Radix, React Aria or MUI,
    with versions.
-2. **Say what you want** in plain words and point at reference frames on the
-   canvas. The plugin shows the base library's parts and props for that
-   component type, read from the published type definitions.
-3. **Copy the plan prompt** and paste it to the agent. The agent rebuilds the
-   component next to yours as `<Name> · v2`: structure from the base library,
-   look from the product's current code. Next to it goes a **plan board** with
-   the Figma-to-code mapping table and the open questions.
-4. **Review and iterate** in Figma. The plugin finds the v2 and the board on
-   its own and shows the table. Change your words, copy the prompt again; the
-   agent updates the same v2.
+2. **Choose the Figma result.** Create a draft keeps
+   the layout in a separate `<Name> · Draft`. Rebuild from scratch builds
+   `<Name> · Rebuild` from the product API and base primitives.
+3. **For a separate result**, check the product name, describe your changes
+   and copy the plan prompt. The agent verifies the export and real uses,
+   builds the result and adds a plan board with visual comparisons.
+4. **Compare changes** in Rebuild. Pick a variant and click either
+   preview to locate it in Figma. Refine the brief and copy the prompt again
+   to refresh the matching result.
 5. **Copy the code prompt.** The agent writes the component on the product's
    base library, adds a Storybook page with the variants and five real places
    from the product, and puts Figma and Storybook screenshots side by side in
@@ -58,16 +72,11 @@ flowchart LR
    from the mapping table and checked locally; publishing it is yours, the
    report gives the command.
 
-   Under **Result** you choose what the code becomes: a **New v2** next to the
-   current component (its callers untouched), or **Update existing** — the
-   current component changes in place on its own branch and keeps its API.
-   With Update existing, the plan board lists every place that uses it and
-   every API change as kept or breaking; a breaking change waits for your OK,
-   and the code run checks the whole repo's types and the API diff
-   (`tools/api-surface.mjs`) before it reports.
-
-The designer's original component is never touched. Everything the agent
-builds sits next to it.
+   A verified passport target takes precedence over the catalog guess.
+   The later code step updates that export on its own branch. The plugin
+   blocks a draft built for another export. Without a verified target,
+   confirm the product component and choose the later code result. Review
+   breaking changes on the plan board before approving them.
 
 ## What's in the repo
 
@@ -106,7 +115,7 @@ there. Nothing needs to be installed; the built plugin is committed in
 1. Figma desktop: **Plugins → Development → Import plugin from manifest…**
    and pick `~/Documents/GitHub/ds-loop/plugin/manifest.json`.
 2. Open your design-system file and run **Plugins → Development → DS Loop**.
-3. First run in a file: tell it what the product is built on. Drop the
+3. For Rebuild or Create, tell it what the product is built on. Drop the
    component library's `package.json` or paste a GitHub link to it; the
    plugin detects the base and the components folder.
 
@@ -123,9 +132,9 @@ cp ~/Documents/GitHub/ds-loop/skill/local.example.md ~/Documents/GitHub/ds-loop/
 `skill/local.md` is git-ignored, so internal paths and Figma file keys stay
 on your machine.
 
-### 4. Run the loop
+### 4. Run Rebuild
 
-1. Select a component set, write what you want under **What I want**, add
+1. Select a component set, choose Rebuild, write what you want under **What I want**, add
    reference frames if you have them.
 2. **Copy plan prompt**. Open Claude Code in your product repo, paste, send.
    The v2 and its plan board appear next to your component.
@@ -162,13 +171,13 @@ npm run build   # type check, then dist/code.js and dist/ui.html
   first to find the current component, never published) and reports what
   differs.
 
-The skill keeps the agent honest: it reads sources at the version in the
-lockfile, never writes to the designer's component, never creates Figma
-files, and asks instead of inventing a convention it could not find.
+Plan and Code read sources at the version in the
+lockfile, never write to the designer's component, never create Figma
+files, and ask instead of inventing a convention it could not find.
 
 ## Optional: Figma Console MCP
 
-DS Loop does not rebuild design-system audits. If
+For additional checks in Plan and Code, if
 [Figma Console MCP](https://github.com/southleft/figma-console-mcp) (MIT) is
 connected as the `figma-console` server, the agent calls its ready-made checks;
 without it nothing changes.
@@ -205,6 +214,7 @@ DS Loop has no server, no analytics and no telemetry. What goes where:
 
 | Data | Where it lives | Leaves your machine? |
 | --- | --- | --- |
+| Passport context, evidence, decisions and recent history | Shared data on the selected Figma component | Visible to people with file access. Omit secrets and personal data. |
 | Product profile, component type, your request text and references, the v2's `draft` / `mapping`, the board record | Shared plugin data inside **your Figma file** (CONTRACT.md) | Only as part of the file, to whoever can open it |
 | The file key (when Figma doesn't give it) | The plugin's private data on the file | No |
 | Base-library sources (shadcn registry, `.d.ts` files, version lookups) | `figma.clientStorage` cache on your machine | The plugin **fetches** them from the public hosts in `plugin/manifest.json`; only public package names and versions are sent |

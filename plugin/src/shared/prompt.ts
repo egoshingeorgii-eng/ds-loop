@@ -1,6 +1,7 @@
 // "Prompt: plan" and "Prompt: code" (CONTRACT §5): the text the designer copies to their agent.
 // Pure: everything it needs comes in as arguments, so it is snapshot-tested.
 import type { BaseSpec, SourceRef } from './baseSpec.ts';
+import { outputName, type RebuildMode, type Product } from './rebuild.ts';
 import { kebab, pascal } from './catalog.ts';
 import { lookOf, targetOf, type ProjectProfile, type RequestRecord } from './contract.ts';
 import { integrationsLine } from './integrations.ts';
@@ -31,6 +32,8 @@ export interface SourceComponent {
 }
 
 export interface PlanPromptInput {
+  readonly mode?: RebuildMode;
+  readonly product?: Product;
   readonly profile: ProjectProfile;
   readonly type: string;
   readonly source: SourceComponent;
@@ -163,17 +166,22 @@ export function codeLookLine(request: RequestRecord): string {
 export function planResultLine(request: RequestRecord, type: string): string {
   return targetOf(request) === 'existing'
     ? `Result: update the existing one — our current ${type} changes in place and keeps its public API. On the board: the file it changes, its call sites (census), every API change as "kept" or "breaking — needs the designer's OK".`
-    : `Result: a new v2 next to it — ${pascal(type)}V2 beside our current ${type}; its callers stay as they are.`;
+    : `Result: a new v2 next to it — ${nextExport(type)} beside our current ${type}; its callers stay as they are.`;
 }
 
 /** The code prompt's "Result:" line: where the code goes and what must not change. */
 export function codeResultLine(request: RequestRecord, type: string): string {
   return targetOf(request) === 'existing'
     ? `Result: update the existing one — change our current ${type} in place on branch ds/${kebab(type)}-update; keep its exports and props except the breaks the designer OK'd on the plan board; check every caller.`
-    : `Result: a new v2 next to it — ${pascal(type)}V2 beside our current ${type}; leave the old one and its callers alone.`;
+    : `Result: a new v2 next to it — ${nextExport(type)} beside our current ${type}; leave the old one and its callers alone.`;
 }
 
 // ---------- the prompt ----------
+
+function nextExport(type: string) {
+  const name = pascal(type);
+  return /V\d+$/.test(name) ? name.replace(/\d+$/, n => String(Number(n) + 1)) : name + 'V2';
+}
 
 const EXACT = /^\d+\.\d+\.\d+(-[\w.]+)?$/;
 
@@ -211,7 +219,10 @@ export function buildPlanPrompt(input: PlanPromptInput): string {
       ? `Component set, ${source.variantCount} variant${source.variantCount === 1 ? '' : 's'}`
       : 'Single component';
   const props = source.properties.length > 0 ? source.properties.map(propertyText).join(', ') : 'none';
-  const v2 = `${source.name} · v2`;
+  const mode = input.mode ?? 'draft';
+  const v2 = outputName(source.name, mode);
+  if (input.product && (type !== input.product.type || targetOf(request) !== 'existing'))
+    throw Error('The plan must use the audited product component.');
   const sources = spec === undefined ? [] : promptSources(spec);
 
   const lines = [
@@ -231,6 +242,12 @@ export function buildPlanPrompt(input: PlanPromptInput): string {
       : ['- — (the plugin found no open sources; read the library in the repo)']),
     ...(spec?.notes ?? []).map((n) => `Note: ${n}`),
     '',
+    'Figma mode: ' + (mode === 'draft'
+      ? 'Create a draft. Start from the original layout and preserve unaffected layers. Refresh only a matching draft.'
+      : 'Rebuild from scratch. Construct a fresh component from the verified product API and base primitives. Do not clone the original or overwrite a draft.'),
+    'Product component: ' + type + (input.product ? ' at ' + input.product.ref : ' (confirm in the repository before building)'),
+    'Verify the exact export and callers first. A library primitive or similar component is never a replacement. Stop on ambiguity or conflict. Leave unrelated drafts and boards intact.',
+    'Before / After: put matching original and result instances side by side on the board for changed variants. Label concrete visual changes and list behavior-only changes separately. Report when nothing visual changed.',
     planLookLine(request, source.name),
     planResultLine(request, type),
     integrationsLine(profile),
@@ -250,7 +267,7 @@ export function buildPlanPrompt(input: PlanPromptInput): string {
       ? `   look from the designer's component as drawn, bound to this file's variables (a "styling" row wherever it differs from the repo's),`
       : `   look from the repo's component as this file's variables (the designer's look only where "What I want" asks for it),`,
     '   the designer\'s extras kept and marked. The v2 is a new node beside the designer\'s component, never that component',
-    '   itself (its id differs from the source\'s); update an existing v2 in place only when it is such a separate node.',
+    '   itself (its id differs from the source\'s); only refresh a separate result matching the source ID, product, mode and output name.',
     '3. Write shared plugin data (namespace "ds_loop"): "draft" and "mapping" on the v2, "board" on the plan board.',
     '4. Plan board next to it: what changed and why, open questions, what\'s in the code (where our component is used,',
     '   hand-made ones and what they do that the design lacks).',
@@ -349,6 +366,7 @@ export function buildNewPlanPrompt(input: NewPlanPromptInput): string {
 // ---------- Prompt: code ----------
 
 export interface CodePromptInput {
+  readonly product?: Product;
   readonly profile: ProjectProfile;
   readonly type: string;
   /** The designer's component. */
@@ -398,6 +416,8 @@ function nodeLines(label: string, node: { nodeId: string; name: string } | undef
 
 export function buildCodePrompt(input: CodePromptInput): string {
   const { profile, type, source, fileKey, v2, board, rows, request, layout } = input;
+  if (input.product && (type !== input.product.type || targetOf(request) !== 'existing'))
+    throw Error('The draft must use the audited product component.');
   const packages = packagesOf(profile)
     .map((p) => (p.version === '' ? `${p.name} (no range declared)` : `${p.name} ${p.version}`))
     .join(', ');
@@ -425,6 +445,7 @@ export function buildCodePrompt(input: CodePromptInput): string {
     'Mapping table on the v2 (Figma → code · source — note):',
     ...(rows === undefined || rows.length === 0 ? ['—'] : rows.map(mappingLine)),
     '',
+    ...(input.product ? ['Verified product target: ' + input.product.ref + '. Recheck the export and stop if it differs from the plan.'] : []),
     codeLookLine(request),
     codeResultLine(request, type),
     integrationsLine(profile),

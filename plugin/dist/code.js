@@ -24,6 +24,9 @@
   var NAMESPACE = "ds_loop";
   var Keys = {
     profile: "profile",
+    passport: "passport",
+    inspection: "inspection",
+    states: "states",
     type: "type",
     draft: "draft",
     mapping: "mapping",
@@ -86,10 +89,200 @@
     }
   }
 
+  // src/shared/rebuild.ts
+  function auditedProduct(p) {
+    if (!p) return;
+    const anchors = p.inspection.targets.filter((t) => t.nodeId === p.inspection.nodeId);
+    if (anchors.length !== 1) return;
+    const ref = anchors[0].code.trim();
+    const match = /^(?:[\w@./()\[\]-]+\/)?([A-Z][\w$]*)\.[jt]sx?(?:#([A-Z][\w$]*))?(?::\d+(?:-\d+)?)?$/.exec(ref);
+    if (!match || match[2] && match[2] !== match[1]) return;
+    return { type: match[1], ref };
+  }
+
   // src/shared/integrations.ts
   var withMarks = (profile, marks) => __spreadProps(__spreadValues({}, profile), {
     integrations: { codeConnect: marks.codeConnect, console: marks.console }
   });
+
+  // src/shared/readBase.ts
+  var RESOLVE_TTL_MS = 24 * 60 * 60 * 1e3;
+
+  // src/shared/passport.ts
+  var areas = [
+    "Anatomy",
+    "Properties",
+    "Variants",
+    "States",
+    "Tokens",
+    "Accessibility",
+    "Usage",
+    "Documentation",
+    "Code Connect"
+  ];
+  var kinds = ["prop", "internal", "css", "data", "composition", "figma", "other"];
+  var str = (x) => typeof x === "string";
+  var filled = (x) => str(x) && !!x.trim();
+  var strings = (x) => Array.isArray(x) && x.every(filled);
+  var unique = (xs) => new Set(xs).size === xs.length;
+  var ids = (xs) => Array.isArray(xs) && xs.every((x) => filled(x == null ? void 0 : x.id) && /^[a-zA-Z0-9._-]+$/.test(x.id)) && unique(xs.map((x) => x.id));
+  var node = (s) => str(s) && /^\d+:\d+$/.test(s);
+  var date = (s) => str(s) && Number.isFinite(Date.parse(s));
+  var sha = (s) => str(s) && /^[a-f0-9]{7,64}$/i.test(s);
+  var cell = (c) => c && ["ok", "gap", "n/a"].includes(c.status) && (c.value === void 0 || str(c.value) || typeof c.value === "boolean") && [c.ref, c.layer, c.property, c.q].every((x) => x === void 0 || str(x));
+  function validStates(s) {
+    return (s == null ? void 0 : s.v) === 1 && str(s.codeFrom) && ids(s.rows) && ids(s.questions) && (!s.verified || date(s.verified.at) && sha(s.verified.commit)) && s.rows.every(
+      (r) => filled(r.state) && ["state", "keyboard", "content"].includes(r.kind) && ["base", "apg", "repo", "figma"].includes(r.source) && filled(r.ref) && cell(r.figma) && (r.figma.status !== "ok" || filled(r.figma.property) || filled(r.figma.layer)) && (r.code === void 0 || cell(r.code)) && (r.storybook === void 0 || cell(r.storybook))
+    ) && s.questions.every((q) => filled(q.text) && strings(q.rows) && q.rows.every((id) => s.rows.some((r) => r.id === id)));
+  }
+  function validInspection(i) {
+    var _a;
+    if (!((i == null ? void 0 : i.v) === 1 && filled(i.fileKey) && node(i.nodeId) && str(i.basedOn) && ["audit", "sync", "verify"].includes(i.mode) && date(i.at) && sha(i.commit) && str(i.context) && strings(i.checks) && (i.mode === "audit" || i.checks.length > 0) && ids(i.targets) && ((_a = i.targets[0]) == null ? void 0 : _a.nodeId) === i.nodeId && ids(i.rows) && i.rows.length > 0))
+      return false;
+    return unique(i.targets.map((t) => t.nodeId).filter(Boolean)) && i.targets.every(
+      (t) => filled(t.name) && node(t.parentId) && (t.nodeId === "" || node(t.nodeId)) && (t.nodeId ? filled(t.fingerprint) : t.fingerprint === "") && filled(t.code) && filled(t.storybook) && filled(t.connect) && validStates(t.states) && i.rows.some((r) => r.target === t.id && (t.nodeId || r.edit === "create"))
+    ) && i.rows.every((r) => {
+      const t = i.targets.find((t2) => t2.id === r.target);
+      return t && areas.includes(r.area) && kinds.includes(r.kind) && filled(r.title) && (r.impact === void 0 || filled(r.impact)) && (r.display === void 0 || r.display && filled(r.display.title) && filled(r.display.figma) && filled(r.display.product) && (r.display.change === void 0 || filled(r.display.change))) && (r.layers === void 0 || Array.isArray(r.layers) && r.layers.every(
+        (l) => filled(l == null ? void 0 : l.label) && /^(?:I)?\d+:\d+(?:;\d+:\d+)*$/.test(l.nodeId) && str(l.nodeId) && (l.fileKey === void 0 || str(l.fileKey) && /^[a-zA-Z0-9]+$/.test(l.fileKey))
+      )) && filled(r.ref) && filled(r.figma) && filled(r.code) && ["match", "difference", "unchecked"].includes(r.status) && (r.status !== "match" || ![r.figma, r.code, r.ref].some((x) => /^(?:unchecked|unknown|not checked|—|\?)$/i.test(x.trim()))) && (r.edit !== "docs" || r.area === "Documentation") && (r.scope === void 0 || r.edit === "docs" && node(r.scope) && filled(r.scopeFingerprint)) && (r.proposal === void 0 || filled(r.proposal)) && (r.edit === void 0 || r.status === "difference" && filled(r.proposal) && (r.edit === "create" ? !t.nodeId : r.edit === "docs" || r.edit === "update" && !!t.nodeId)) && (r.options === void 0 || r.edit && strings(r.options) && r.options.length >= 2 && unique(r.options)) && (r.requires === void 0 || strings(r.requires) && r.requires.every((id) => id !== r.id && i.rows.some((x) => x.id === id && x.edit)));
+    });
+  }
+  function validDecisions(ds) {
+    return ids(ds) && ds.every((d) => ["apply", "keep", "skip", "note"].includes(d.choice) && str(d.option) && str(d.reason));
+  }
+  function readPassport(raw) {
+    const p = parseStored(raw);
+    if ((p == null ? void 0 : p.v) !== 1 || !filled(p.revision) || !validInspection(p.inspection) || !validDecisions(p.decisions) || !Array.isArray(p.history) || !p.history.every(
+      (h) => date(h == null ? void 0 : h.at) && sha(h.commit) && ["audit", "verify", "sync"].includes(h.mode) && [h.added, h.changed, h.resolved, h.removed, h.details].every(strings) && validDecisions(h.decisions)
+    ))
+      return;
+    try {
+      review(p, p.decisions, p.revision);
+    } catch (e) {
+      return;
+    }
+    return p;
+  }
+  function signature(i, r) {
+    const t = i.targets.find((t2) => t2.id === r.target);
+    return JSON.stringify([
+      t.id,
+      t.nodeId,
+      t.parentId,
+      t.code,
+      r.area,
+      r.kind,
+      r.title,
+      r.figma,
+      r.code,
+      r.status,
+      r.edit,
+      r.proposal,
+      r.options,
+      r.requires,
+      r.scope
+    ]);
+  }
+  function mergeInspection(previous, i, revision) {
+    var _a, _b, _c, _d, _e, _f;
+    if (!validInspection(i) || i.basedOn !== ((_a = previous == null ? void 0 : previous.revision) != null ? _a : "") || !previous && i.mode !== "audit" || previous && (i.nodeId !== previous.inspection.nodeId || i.fileKey !== previous.inspection.fileKey))
+      throw Error("Stale or invalid result. Run the audit again.");
+    const old = previous == null ? void 0 : previous.inspection;
+    const event = {
+      at: i.at,
+      mode: i.mode,
+      commit: i.commit,
+      added: [],
+      changed: [],
+      resolved: [],
+      removed: [],
+      details: [],
+      decisions: (_b = previous == null ? void 0 : previous.decisions) != null ? _b : []
+    };
+    const decisions = [];
+    for (const r of i.rows) {
+      const before = old == null ? void 0 : old.rows.find((x) => x.id === r.id);
+      if (!old || !before) event.added.push(r.title);
+      else if (signature(old, before) !== signature(i, r)) {
+        const values = [r.title];
+        if (before.figma !== r.figma) values.push("Figma " + before.figma + " \u2192 " + r.figma);
+        if (before.code !== r.code) values.push("Code " + before.code + " \u2192 " + r.code);
+        if (values.length > 1) event.details.push(values.join(" \xB7 "));
+        if (before.status === "difference" && r.status === "match") event.resolved.push(r.title);
+        else event.changed.push(r.title);
+      } else {
+        const d = previous == null ? void 0 : previous.decisions.find((d2) => d2.id === r.id);
+        if (d && d.choice !== "apply") decisions.push(d);
+      }
+    }
+    for (const r of (_c = old == null ? void 0 : old.rows) != null ? _c : []) if (!i.rows.some((x) => x.id === r.id)) event.removed.push(r.title);
+    if (old) {
+      const coverage = (inspection) => {
+        const map = /* @__PURE__ */ new Map();
+        for (const t of inspection.targets) {
+          for (const r of t.states.rows) {
+            const cells = [r.figma, r.code, r.storybook].map((c) => {
+              var _a2;
+              return (_a2 = c == null ? void 0 : c.status) != null ? _a2 : "unchecked";
+            });
+            map.set(t.id + " \xB7 " + r.kind + " \xB7 " + r.state, cells.join(" / "));
+          }
+          for (const q of t.states.questions) map.set(t.id + " \xB7 " + q.id, q.text);
+        }
+        return map;
+      };
+      const prior = coverage(old), next = coverage(i);
+      for (const key of /* @__PURE__ */ new Set([...prior.keys(), ...next.keys()])) {
+        if (prior.get(key) !== next.get(key))
+          event.details.push(key + " \xB7 " + ((_d = prior.get(key)) != null ? _d : "absent") + " \u2192 " + ((_e = next.get(key)) != null ? _e : "absent"));
+      }
+    }
+    return { v: 1, revision, inspection: i, decisions, history: [event, ...(_f = previous == null ? void 0 : previous.history) != null ? _f : []].slice(0, 10) };
+  }
+  function review(p, ds, revision) {
+    if (!validDecisions(ds)) throw Error("Invalid decisions.");
+    for (const d of ds) {
+      const r = p.inspection.rows.find((r2) => r2.id === d.id);
+      if (!r || (d.choice === "note" ? r.status === "difference" : r.status !== "difference") || ["keep", "note"].includes(d.choice) && !filled(d.reason) || d.choice === "apply" && (!r.edit || r.options && !r.options.includes(d.option))) {
+        throw Error("Choose an option for each selected change and explain each kept difference.");
+      }
+    }
+    return __spreadProps(__spreadValues({}, p), { decisions: ds, revision });
+  }
+  var ReplyError = class extends Error {
+    constructor(recovery, message) {
+      super(message);
+      this.recovery = recovery;
+    }
+  };
+  function pastedInspection(text, fileKey, nodeId, revision) {
+    var _a, _b;
+    const blocks = [...text.matchAll(/^```(?:json)?[ \t]*\r?\n([\s\S]*?)^```[ \t]*\r?$/gim)];
+    if (blocks.length > 1) throw Error("Paste only one result at a time.");
+    const data = parseStored(((_b = (_a = blocks[0]) == null ? void 0 : _a[1]) != null ? _b : text).trim());
+    if (!validInspection(data))
+      throw new ReplyError(
+        "convert",
+        "This reply needs DS Loop JSON. Copy the request below into the same chat, then paste the returned JSON here."
+      );
+    if (data.fileKey !== fileKey || data.nodeId !== nodeId)
+      throw Error("This result belongs to a different file or component.");
+    if (data.basedOn !== revision || !revision && data.mode !== "audit")
+      throw new ReplyError("audit", "This result is out of date. Request a new audit.");
+    return data;
+  }
+  function evidenceLayers(r) {
+    var _a, _b;
+    if (r.layers) return r.layers;
+    const ids2 = /* @__PURE__ */ new Set();
+    if (!r.ref.includes("://")) {
+      const group = r.ref.match(/^(?:Figma\s+)?(\d+:\d+(?:\s*,\s*\d+:\d+)*)(?=\s|$|[;,/])/i);
+      for (const id of (_b = (_a = group == null ? void 0 : group[1]) == null ? void 0 : _a.split(/\s*,\s*/)) != null ? _b : []) ids2.add(id);
+    }
+    if (r.scope) ids2.add(r.scope);
+    return [...ids2].map((nodeId, j) => ({ nodeId, label: "Layer " + (j + 1) }));
+  }
 
   // src/shared/draft.ts
   var isObj = (x) => typeof x === "object" && x !== null;
@@ -341,18 +534,18 @@
     const value = parseStored(figma.root.getSharedPluginData(NAMESPACE, Keys.profile));
     return isProjectProfile(value) ? value : void 0;
   }
-  async function owningComponent(node) {
+  async function owningComponent(node2) {
     var _a, _b, _c;
-    if (node.type === "COMPONENT_SET") return node;
-    if (node.type === "COMPONENT") {
-      return ((_a = node.parent) == null ? void 0 : _a.type) === "COMPONENT_SET" ? node.parent : node;
+    if (node2.type === "COMPONENT_SET") return node2;
+    if (node2.type === "COMPONENT") {
+      return ((_a = node2.parent) == null ? void 0 : _a.type) === "COMPONENT_SET" ? node2.parent : node2;
     }
-    if (node.type === "INSTANCE") {
-      const main = await node.getMainComponentAsync();
+    if (node2.type === "INSTANCE") {
+      const main = await node2.getMainComponentAsync();
       if (main === null) return void 0;
       return ((_b = main.parent) == null ? void 0 : _b.type) === "COMPONENT_SET" ? main.parent : main;
     }
-    let parent = node.parent;
+    let parent = node2.parent;
     while (parent !== null && parent.type !== "PAGE" && parent.type !== "DOCUMENT") {
       if (parent.type === "COMPONENT_SET") return parent;
       if (parent.type === "COMPONENT") {
@@ -362,8 +555,48 @@
     }
     return void 0;
   }
+  function passportInfo(n) {
+    var _a;
+    const raw = n.getSharedPluginData(NAMESPACE, Keys.passport);
+    const passport = readPassport(raw);
+    const file = fileInfo().fileKey;
+    if (raw && (!passport || passport.inspection.nodeId !== n.id || passport.inspection.fileKey !== file)) {
+      return {
+        passportError: "Passport belongs to another component or is invalid. Check the file link and stored data."
+      };
+    }
+    const incoming = n.getSharedPluginData(NAMESPACE, Keys.inspection);
+    const i = parseStored(incoming);
+    if (incoming && (!validInspection(i) || i.fileKey !== file || i.nodeId !== n.id || i.basedOn !== ((_a = passport == null ? void 0 : passport.revision) != null ? _a : "") || !passport && i.mode !== "audit")) {
+      return { passport, invalidInspection: true, passportError: "Invalid or stale agent result. Request a fresh audit." };
+    }
+    return { passport, pendingAt: i == null ? void 0 : i.at };
+  }
+  async function savePassport(msg) {
+    var _a, _b;
+    const n = await figma.getNodeByIdAsync(msg.nodeId);
+    if (!n || n.type !== "COMPONENT" && n.type !== "COMPONENT_SET" || n.remote || lastSelection.kind !== "component" || lastSelection.nodeId !== n.id)
+      throw Error("Select the original local component.");
+    const { passport, pendingAt, passportError, invalidInspection } = passportInfo(n);
+    const replacingInvalid = invalidInspection && msg.pasted !== void 0;
+    if (passportError && !replacingInvalid || ((_a = passport == null ? void 0 : passport.revision) != null ? _a : "") !== msg.revision || pendingAt !== msg.importAt)
+      throw Error(passportError || "Results changed. Refresh before saving.");
+    const revision = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
+    if (pendingAt && msg.pasted !== void 0) throw Error("A result is already waiting. Refresh first.");
+    const incoming = msg.pasted !== void 0 ? pastedInspection(msg.pasted, (_b = fileInfo().fileKey) != null ? _b : "", n.id, msg.revision) : pendingAt ? parseStored(n.getSharedPluginData(NAMESPACE, Keys.inspection)) : void 0;
+    const next = incoming ? mergeInspection(passport, incoming, revision) : review(passport, msg.decisions, revision);
+    const data = JSON.stringify(next);
+    n.setSharedPluginData(NAMESPACE, Keys.passport, data);
+    if (n.getSharedPluginData(NAMESPACE, Keys.passport) !== data) throw Error("Could not confirm the saved passport.");
+    if (pendingAt || replacingInvalid) n.setSharedPluginData(NAMESPACE, Keys.inspection, "");
+  }
+  var evidence;
+  var navigating = false;
   async function describeSelection() {
-    const selection = figma.currentPage.selection;
+    var _a, _b, _c;
+    const selected = figma.currentPage.selection;
+    if (evidence && (selected.length !== 1 || ((_a = selected[0]) == null ? void 0 : _a.id) !== evidence.nodeId || evidence.anchor.removed)) evidence = void 0;
+    const selection = evidence ? [evidence.anchor] : selected;
     const page = { id: figma.currentPage.id, name: figma.currentPage.name };
     if (selection.length === 0) return { kind: "none", page };
     const [first] = selection;
@@ -379,25 +612,32 @@
       if (board !== void 0) return board;
     }
     const owners = /* @__PURE__ */ new Map();
-    for (const node of selection) {
-      const owner = await owningComponent(node);
+    for (const node2 of selection) {
+      const owner = await owningComponent(node2);
       if (owner !== void 0) owners.set(owner.id, owner);
     }
     const [only] = owners.values();
     if (owners.size !== 1 || only === void 0) {
       return { kind: "not-component", count: selection.length, page };
     }
+    const legacy = parseStored(only.getSharedPluginData(NAMESPACE, Keys.states));
     const stored = parseStored(only.getSharedPluginData(NAMESPACE, Keys.type));
     const request = readRequestRecord(parseStored(only.getSharedPluginData(NAMESPACE, Keys.request)));
     const draft = readDraftRecord(only.getSharedPluginData(NAMESPACE, Keys.draft));
     const draftSource = draft && draft.sourceNodeId !== "" && draft.sourceNodeId !== only.id ? draft : void 0;
     const sourceNode = draftSource ? await figma.getNodeByIdAsync(draftSource.sourceNodeId) : null;
+    const sourceInfo = sourceNode && (sourceNode.type === "COMPONENT" || sourceNode.type === "COMPONENT_SET") ? passportInfo(sourceNode) : void 0;
     const sourceRequest = sourceNode ? readRequestRecord(parseStored(sourceNode.getSharedPluginData(NAMESPACE, Keys.request))) : void 0;
-    return {
+    return __spreadProps(__spreadValues({
       kind: "component",
-      nodeId: only.id,
+      nodeId: only.id
+    }, passportInfo(only)), {
+      remote: !!only.remote,
+      legacyStates: validStates(legacy) ? legacy : void 0,
       name: only.name,
-      pageName: figma.currentPage.name,
+      evidenceNode: evidence == null ? void 0 : evidence.nodeId,
+      pageName: (_b = evidence == null ? void 0 : evidence.page.name) != null ? _b : figma.currentPage.name,
+      pageId: (_c = evidence == null ? void 0 : evidence.page.id) != null ? _c : figma.currentPage.id,
       shape: only.type === "COMPONENT_SET" ? "set" : "single",
       variantCount: only.type === "COMPONENT_SET" ? only.children.length : 1,
       properties: propertiesOf(only),
@@ -405,12 +645,18 @@
       request,
       // A component built new from the base (sourceNodeId "") is the designer's own from now on.
       // A v2 record on the component itself (sourceNodeId = its own id) is not a v2: findDraft reports "same".
-      draftOf: draftSource ? { nodeId: draftSource.sourceNodeId, name: draftSource.sourceName || "the component", request: sourceRequest } : void 0
-    };
+      draftOf: draftSource ? {
+        product: auditedProduct(sourceInfo == null ? void 0 : sourceInfo.passport),
+        unavailable: !sourceInfo || !!sourceInfo.passportError || !!sourceInfo.pendingAt,
+        nodeId: draftSource.sourceNodeId,
+        name: draftSource.sourceName || "the component",
+        request: sourceRequest
+      } : void 0
+    });
   }
-  async function boardAround(node) {
+  async function boardAround(node2) {
     var _a;
-    let n = node;
+    let n = node2;
     while (n !== null && n.type !== "PAGE" && n.type !== "DOCUMENT") {
       const board = readBoardRecord(n.getSharedPluginData(NAMESPACE, Keys.board));
       if (board !== void 0) {
@@ -431,10 +677,10 @@
     BOOLEAN: "boolean",
     INSTANCE_SWAP: "instance"
   };
-  function propertiesOf(node) {
+  function propertiesOf(node2) {
     let defs;
     try {
-      defs = node.componentPropertyDefinitions;
+      defs = node2.componentPropertyDefinitions;
     } catch (e) {
       return [];
     }
@@ -464,22 +710,31 @@
     for (const d of drafts) {
       const id = (_a = readDraftRecord(d.draft)) == null ? void 0 : _a.boardNodeId;
       if (typeof id !== "string" || out.has(id)) continue;
-      const node = await figma.getNodeByIdAsync(id);
-      if (node !== null && node.type !== "PAGE" && node.type !== "DOCUMENT") {
-        out.set(id, { nodeId: id, name: node.name, board: node.getSharedPluginData(NAMESPACE, Keys.board) });
+      const node2 = await figma.getNodeByIdAsync(id);
+      if (node2 !== null && node2.type !== "PAGE" && node2.type !== "DOCUMENT") {
+        out.set(id, { nodeId: id, name: node2.name, board: node2.getSharedPluginData(NAMESPACE, Keys.board) });
       }
     }
     return [...out.values()];
   }
   async function sendDraft(selection) {
-    var _a, _b;
+    var _a, _b, _c;
     const sourceNodeId = selection.kind === "component" ? (_b = (_a = selection.draftOf) == null ? void 0 : _a.nodeId) != null ? _b : selection.nodeId : selection.kind === "board" ? selection.sourceNodeId : "";
     if (sourceNodeId === "") return;
     const drafts = draftCandidates();
     const lookup = findDraft(sourceNodeId, drafts, await boardCandidates(drafts));
     const layout = lookup.kind === "found" ? await layoutOf(lookup.nodeId) : [];
     const v2Summary = lookup.kind === "found" ? await summaryOf(lookup.nodeId) : void 0;
-    post({ type: "draft", sourceNodeId, lookup, layout, v2Summary });
+    const legacy = lookup.kind === "found" ? await figma.getNodeByIdAsync(lookup.nodeId) : void 0;
+    const states = parseStored((_c = legacy == null ? void 0 : legacy.getSharedPluginData(NAMESPACE, Keys.states)) != null ? _c : "");
+    post({
+      type: "draft",
+      sourceNodeId,
+      lookup,
+      layout,
+      v2Summary,
+      legacyStates: validStates(states) ? states : void 0
+    });
   }
   async function summaryOf(v2NodeId) {
     const v2 = await figma.getNodeByIdAsync(v2NodeId);
@@ -514,9 +769,9 @@
     "textTruncation",
     "maxLines"
   ];
-  function snapshot(node, depth = 0) {
-    const out = { type: node.type, name: node.name, visible: node.visible };
-    const src = node;
+  function snapshot(node2, depth = 0) {
+    const out = { type: node2.type, name: node2.name, visible: node2.visible };
+    const src = node2;
     for (const f of LAYOUT_FIELDS) {
       try {
         const v = src[f];
@@ -524,8 +779,8 @@
       } catch (e) {
       }
     }
-    if ("children" in node && node.type !== "INSTANCE" && depth < 12) {
-      out.children = node.children.map((c) => snapshot(c, depth + 1));
+    if ("children" in node2 && node2.type !== "INSTANCE" && depth < 12) {
+      out.children = node2.children.map((c) => snapshot(c, depth + 1));
     }
     return out;
   }
@@ -566,6 +821,7 @@
   var selectionSeq = 0;
   var lastSelection = { kind: "none" };
   async function sendSelection() {
+    if (navigating) return;
     if (picking !== void 0) {
       sendPicked();
       return;
@@ -603,17 +859,29 @@
     watchedPage.on("nodechange", onNodeChange);
     void sendSelection();
   });
-  async function showNode(node) {
-    let page = node.parent;
+  async function showNode(node2) {
+    let page = node2.parent;
     while (page !== null && page.type !== "PAGE") page = page.parent;
     if (page !== null && page.type === "PAGE" && page.id !== figma.currentPage.id) {
       await figma.setCurrentPageAsync(page);
     }
-    figma.currentPage.selection = [node];
-    figma.viewport.scrollAndZoomIntoView([node]);
+    figma.currentPage.selection = [node2];
+    figma.viewport.scrollAndZoomIntoView([node2]);
   }
+  var comparisonSeq = 0;
   figma.ui.onmessage = async (msg) => {
+    var _a, _b, _c, _d, _e, _f, _g;
     switch (msg.type) {
+      case "save-passport": {
+        try {
+          await savePassport(msg);
+          await sendSelection();
+          post({ type: "passport-result", nodeId: msg.nodeId });
+        } catch (err) {
+          post({ type: "passport-result", nodeId: msg.nodeId, error: String(err) });
+        }
+        return;
+      }
       case "ready": {
         const selection = await describeSelection();
         lastSelection = selection;
@@ -628,30 +896,97 @@
         return;
       case "pick-end": {
         picking = void 0;
-        const node = await figma.getNodeByIdAsync(msg.subjectNodeId);
-        if (node !== null && (node.type === "COMPONENT_SET" || node.type === "COMPONENT")) {
-          await showNode(node);
+        const node2 = await figma.getNodeByIdAsync(msg.subjectNodeId);
+        if (node2 !== null && (node2.type === "COMPONENT_SET" || node2.type === "COMPONENT")) {
+          await showNode(node2);
         }
         await sendSelection();
         return;
       }
       case "save-request": {
-        const node = await figma.getNodeByIdAsync(msg.nodeId);
-        if (node !== null && (node.type === "COMPONENT_SET" || node.type === "COMPONENT")) {
-          node.setSharedPluginData(NAMESPACE, Keys.request, JSON.stringify(msg.record));
+        const node2 = await figma.getNodeByIdAsync(msg.nodeId);
+        if (node2 !== null && (node2.type === "COMPONENT_SET" || node2.type === "COMPONENT")) {
+          node2.setSharedPluginData(NAMESPACE, Keys.request, JSON.stringify(msg.record));
         }
+        return;
+      }
+      case "compare": {
+        const seq = ++comparisonSeq;
+        const sel = lastSelection;
+        if (sel.kind !== "component" || ((_b = (_a = sel.draftOf) == null ? void 0 : _a.nodeId) != null ? _b : sel.nodeId) !== msg.source) return;
+        const [a, b] = await Promise.all([figma.getNodeByIdAsync(msg.source), figma.getNodeByIdAsync(msg.draft)]);
+        const component = (n) => (n == null ? void 0 : n.type) === "COMPONENT_SET" || (n == null ? void 0 : n.type) === "COMPONENT";
+        if (!component(a) || !component(b) || a === b || ((_c = readDraftRecord(b.getSharedPluginData(NAMESPACE, Keys.draft))) == null ? void 0 : _c.sourceNodeId) !== a.id) {
+          figma.notify("Select the original again to refresh the comparison.");
+          return;
+        }
+        const variants = (node2) => new Map(node2.type === "COMPONENT_SET" ? node2.children.filter((n) => n.type === "COMPONENT").map((n) => [n.name, n]) : [["Single component", node2]]);
+        const left = variants(a), right = variants(b);
+        const names = [.../* @__PURE__ */ new Set([...left.keys(), ...right.keys()])];
+        const index = names[msg.index] === void 0 ? 0 : msg.index;
+        const name = (_d = names[index]) != null ? _d : "";
+        const preview = async (node2) => {
+          if (!node2) return;
+          const info = { id: node2.id, size: Math.round(node2.width) + " \xD7 " + Math.round(node2.height) };
+          try {
+            const scale = Math.min(2, 640 / Math.max(node2.width, node2.height, 1));
+            const bytes = await node2.exportAsync({ format: "PNG", constraint: { type: "SCALE", value: scale } });
+            return __spreadProps(__spreadValues({}, info), { png: figma.base64Encode(bytes) });
+          } catch (e) {
+            return info;
+          }
+        };
+        const [before, after] = await Promise.all([preview(left.get(name)), preview(right.get(name))]);
+        if (seq !== comparisonSeq) return;
+        post({ type: "comparison", source: a.id, draft: b.id, names, index, before, after });
         return;
       }
       case "refresh":
         await sendSelection();
         return;
+      case "focus-evidence": {
+        if (navigating || lastSelection.kind !== "component" || lastSelection.nodeId !== msg.anchor) return;
+        const source = lastSelection;
+        const row = (_e = source.passport) == null ? void 0 : _e.inspection.rows.find((r) => r.id === msg.finding);
+        if (!row || !evidenceLayers(row).some((l) => l.nodeId === msg.nodeId && (!l.fileKey || l.fileKey === fileInfo().fileKey))) return;
+        const anchor = await figma.getNodeByIdAsync(msg.anchor);
+        const target = await figma.getNodeByIdAsync(msg.nodeId);
+        if (!anchor || anchor.type !== "COMPONENT_SET" && anchor.type !== "COMPONENT" || !target || target.type === "DOCUMENT" || target.type === "PAGE" || "remote" in target && target.remote) {
+          figma.notify("Layer unavailable. Run the audit again to update this link.");
+          return;
+        }
+        if (!row.layers && msg.nodeId !== row.scope) {
+          let parent = target;
+          const targets = source.passport.inspection.targets.map((t) => t.nodeId);
+          while (parent && !targets.includes(parent.id)) parent = parent.parent;
+          if (!parent) {
+            figma.notify("Could not verify this layer. Run the audit again.");
+            return;
+          }
+        }
+        navigating = true;
+        selectionSeq++;
+        try {
+          evidence = { anchor, nodeId: target.id, page: { id: (_f = source.pageId) != null ? _f : figma.currentPage.id, name: source.pageName } };
+          await showNode(target);
+          if (((_g = figma.currentPage.selection[0]) == null ? void 0 : _g.id) !== target.id) throw Error();
+        } catch (e) {
+          evidence = void 0;
+          figma.notify("Figma could not select this layer.");
+        } finally {
+          navigating = false;
+          await sendSelection();
+        }
+        return;
+      }
       case "show-node": {
-        const node = await figma.getNodeByIdAsync(msg.nodeId);
-        if (node === null || node.type === "PAGE" || node.type === "DOCUMENT") {
+        evidence = void 0;
+        const node2 = await figma.getNodeByIdAsync(msg.nodeId);
+        if (node2 === null || node2.type === "PAGE" || node2.type === "DOCUMENT") {
           figma.notify("That layer is gone \u2014 it may have been deleted.");
           return;
         }
-        await showNode(node);
+        await showNode(node2);
         return;
       }
       case "save-file-key":
@@ -689,9 +1024,9 @@
         return;
       }
       case "save-type": {
-        const node = await figma.getNodeByIdAsync(msg.nodeId);
-        if (node !== null && (node.type === "COMPONENT_SET" || node.type === "COMPONENT")) {
-          node.setSharedPluginData(NAMESPACE, Keys.type, JSON.stringify(msg.record));
+        const node2 = await figma.getNodeByIdAsync(msg.nodeId);
+        if (node2 !== null && (node2.type === "COMPONENT_SET" || node2.type === "COMPONENT")) {
+          node2.setSharedPluginData(NAMESPACE, Keys.type, JSON.stringify(msg.record));
         }
         await sendSelection();
         return;

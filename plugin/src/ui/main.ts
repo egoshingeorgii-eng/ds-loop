@@ -1,3 +1,6 @@
+import { auditedProduct, rebuildType, outputName, type RebuildMode } from '../shared/rebuild.ts';
+import { dirty, icon, editorFor, renderPassport, type Editor } from './passport.ts';
+import { ReplyError, prepareSyncPrompt, planContext, conversionPrompt, pastedInspection, passportPrompt, report, review } from '../shared/passport.ts';
 // Plugin UI (iframe). Plain DOM, no framework: "setup" (what the product is
 // built on), "home" (selection → type → "What I want" + references → Copy plan
 // prompt; the v2 and its plan board once the agent built them, or New
@@ -27,7 +30,7 @@ import {
 } from '../shared/guessType.ts';
 import type { FileInfo, MainToUi, PickedNode, SelectionInfo, UiToMain } from '../shared/messages.ts';
 import { findDraft, type DraftLookup, type RowLine } from '../shared/draft.ts';
-import { buildCodePrompt, buildNewPlanPrompt, buildPlanPrompt, newComponentName, nodeUrl, parseFileKey, type V2Summary } from '../shared/prompt.ts';
+import { buildCodePrompt, buildNewPlanPrompt, buildPlanPrompt, nodeUrl, parseFileKey, type V2Summary } from '../shared/prompt.ts';
 import type { BaseSpec, PartSpec, PropSpec, ReadBaseError, WrapperPart } from '../shared/baseSpec.ts';
 import { readBase, type Cache, type FetchText } from '../shared/readBase.ts';
 import { buildProfile, componentsFolderFrom, componentsPathOf, detectionSummary } from '../shared/profile.ts';
@@ -84,7 +87,13 @@ interface State {
   file: FileInfo;
   /** The draft lookup for one source component (main thread sends it after each selection). */
   draft:
-    | { readonly sourceNodeId: string; readonly lookup: DraftLookup; readonly layout: readonly string[]; readonly v2Summary: V2Summary | undefined }
+    | {
+        readonly sourceNodeId: string;
+        readonly lookup: DraftLookup;
+        readonly layout: readonly string[];
+        readonly v2Summary: V2Summary | undefined;
+        readonly legacyStates?: ComponentSel['legacyStates'];
+      }
     | undefined;
   /** Last "Copy … prompt": which one, the text, and whether copying worked. */
   copied: { readonly kind: PromptKind; readonly forNode: string; readonly text: string; readonly ok: boolean } | undefined;
@@ -146,8 +155,47 @@ function send(msg: UiToMain) {
   else mockMain(msg);
 }
 
+type Route = 'Passport' | 'Rebuild' | 'Create';
+let route: Route = 'Passport';
+const editors = new Map<string, Editor>();
+function waitingKey(sel:ComponentSel) {
+  return 'waiting:'+state.file.fileKey+':'+sel.nodeId;
+}
+function editor(sel: ComponentSel) {
+  let draft = editors.get(sel.nodeId);
+  if (!draft || draft.revision !== (sel.passport?.revision ?? '')) {
+    draft = editorFor(sel.passport);
+    editors.set(sel.nodeId, draft);
+    const current = draft;
+    if (state.file.fileKey) void storage.get(waitingKey(sel)).then(value=>{
+      const saved=value as {revision?:string; action?:string} | undefined;
+      if (current.waiting===undefined && saved?.revision===current.revision &&
+          (saved.action==='prepare'||saved.action==='sync'||saved.action==='verify'||saved.action==='audit')) {
+        current.waiting=saved.action;
+        render();
+      }
+    });
+  }
+  return draft;
+}
+
+let comparison: import('../shared/messages.ts').Comparison | undefined;
 function receive(msg: MainToUi) {
   switch (msg.type) {
+    case 'passport-result': {
+      const draft = editors.get(msg.nodeId);
+      if (draft) {
+        draft.busy = false;
+        draft.message = msg.error ?? 'Passport saved';
+        draft.output = undefined;
+      }
+      break;
+    }
+    case 'comparison':
+      if (route !== 'Rebuild' || state.selection.kind !== 'component' ||
+          (state.selection.draftOf?.nodeId ?? state.selection.nodeId) !== msg.source) return;
+      comparison = msg;
+      break;
     case 'init':
       state.ready = true;
       state.profile = msg.profile;
@@ -159,6 +207,8 @@ function receive(msg: MainToUi) {
       break;
     case 'selection':
       if (!sameSubject(state.selection, msg.selection)) {
+        if (msg.selection.kind === 'component' && !state.picking && route !== 'Rebuild') route = 'Passport';
+        comparison = undefined;
         flushSave();
         state.editingType = false;
         state.copied = undefined;
@@ -166,6 +216,13 @@ function receive(msg: MainToUi) {
         state.notice = undefined;
       }
       state.selection = msg.selection;
+      if (msg.selection.kind === 'component') {
+        const draft = editors.get(msg.selection.nodeId);
+        if (draft?.checking) {
+          draft.checking = false;
+          draft.message = msg.selection.pendingAt ? undefined : 'No new results in Figma yet.';
+        }
+      }
       seedRequest(msg.selection);
       // A type picked under New component carries over to the component
       // selected next, as the proposed type (unless it already has one).
@@ -179,7 +236,11 @@ function receive(msg: MainToUi) {
     case 'pick-selection':
       if (state.picking) state.picking.nodes = msg.nodes;
       break;
-    case 'draft':
+    case 'draft': {
+      const previous = lookupFor(msg.sourceNodeId);
+      if (previous?.kind === 'found' && (msg.lookup.kind !== 'found' ||
+          previous.nodeId !== msg.lookup.nodeId || previous.draft.updatedAt !== msg.lookup.draft.updatedAt ||
+          previous.draft.type !== msg.lookup.draft.type)) comparison = undefined;
       // The draft just arrived: the copied prompt has done its job, hide it.
       if (
         msg.lookup.kind === 'found' &&
@@ -189,10 +250,18 @@ function receive(msg: MainToUi) {
       ) {
         state.copied = undefined;
       }
-      state.draft = { sourceNodeId: msg.sourceNodeId, lookup: msg.lookup, layout: msg.layout, v2Summary: msg.v2Summary };
+      state.draft = {
+        sourceNodeId: msg.sourceNodeId,
+        lookup: msg.lookup,
+        layout: msg.layout,
+        v2Summary: msg.v2Summary,
+        legacyStates: msg.legacyStates,
+      };
       break;
+    }
     case 'file':
       state.file = msg.file;
+      send({ type: 'refresh' });
       state.fileLinkError = '';
       break;
     case 'profile-saved':
@@ -216,6 +285,10 @@ function receive(msg: MainToUi) {
       return;
   }
   render();
+  if (msg.type === 'passport-result' && !msg.error && state.selection.kind === 'component' &&
+      state.selection.nodeId === msg.nodeId) app.querySelector('.screen')?.scrollTo(0, 0);
+  if (msg.type === 'comparison') requestAnimationFrame(() =>
+    app.querySelector('.rb-compare')?.scrollIntoView({ block: 'center' }));
 }
 
 window.onmessage = (event: MessageEvent) => {
@@ -331,7 +404,8 @@ const fetchText: FetchText = async (url) => {
 /** The confirmed type the Base panel is about, if any. */
 function confirmedType(): string | undefined {
   const sel = state.selection;
-  if (sel.kind === 'component') return state.editingType ? undefined : sel.stored?.type;
+  if (route === 'Create') return state.newType;
+  if (sel.kind === 'component') return state.editingType || productOf(sel) ? undefined : typeOf(sel);
   return state.newType;
 }
 
@@ -417,8 +491,13 @@ function render() {
   }
   // The screen scrolls, not the page (styles.css #app).
   const scroll = app.querySelector('.screen')?.scrollTop ?? 0;
-  const open = new Set([...app.querySelectorAll<HTMLDetailsElement>('details[data-key][open]')].map((d) => d.dataset.key));
-  if (state.view === 'home') ensureBase();
+  const open = new Set(
+    [...app.querySelectorAll<HTMLDetailsElement>('details[data-key][open]')].map((d) => d.dataset.key)
+  );
+  const sel = state.selection;
+  const tabs = sel.kind === 'component' && !state.picking;
+  const passport = tabs && route === 'Passport';
+  if (!passport && state.view === 'home') ensureBase();
   // Re-renders come while the designer types (window focus → refresh → reply):
   // keep the focused field and its caret.
   const active = document.activeElement;
@@ -436,7 +515,36 @@ function render() {
     active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement
       ? [active.selectionStart, active.selectionEnd] as const
       : undefined;
-  const html = state.view === 'setup' ? renderSetup() : renderHome();
+  const nav = tabs
+    ? '<div class="ps-nav">' +
+      (['Passport', 'Rebuild', 'Create'] as const)
+        .map(
+          (r) =>
+            '<button data-action="route" data-route="' + r + '" aria-pressed="' + (route === r) + '">' + icon(r) + r + '</button>'
+        )
+        .join('') +
+      '</div>'
+    : '';
+  app.classList.toggle('studio', !passport);
+  let body: string;
+  if (passport && sel.kind === 'component') {
+    const legacy = state.draft?.sourceNodeId === sel.nodeId ? state.draft.legacyStates : undefined;
+    body = renderPassport(sel, editor(sel), state.file.fileKey ? '' : renderPromptBox(sel), legacy);
+  } else if (tabs && route === 'Rebuild' && sel.kind === 'component' && !sel.draftOf && !state.profile) {
+    const header = studioHeader('Rebuild', sel.name, 'Choose what to do in Figma') + modePicker(sel);
+    body = renderSetup(header);
+  } else if (state.view === 'setup') {
+    const hint =
+      !tabs && !state.profile
+        ? '<p class="ps-start">Select a component to audit it without setting up a library.</p>'
+        : '';
+    body = hint + renderSetup();
+  } else if (tabs && route === 'Create' && sel.kind === 'component') {
+    body = renderNothingSelected(createPlace(sel));
+  } else {
+    body = renderHome();
+  }
+  const html = nav + body;
   // The first click into the plugin focuses the window → refresh → the main
   // thread replies with what the UI already shows. Replacing the DOM then,
   // between mousedown and mouseup, swallows the click ("Add" needed two).
@@ -469,7 +577,7 @@ const SETUP_CHOICES: ReadonlyArray<{ id: BaseId; sub: string }> = [
   { id: 'other', sub: '' },
 ];
 
-function renderSetup(): string {
+function renderSetup(header = ''): string {
   const s = state.setup;
   const choices = [...SETUP_CHOICES];
   // Detected a base that is not one of the five (e.g. plain Base UI): offer it first.
@@ -516,10 +624,14 @@ function renderSetup(): string {
   // Nothing new read on this screen yet: say where the saved answer came from.
   const saved = result === '' && state.profile !== undefined ? renderSavedSource(state.profile, s.choice) : '';
 
-  return `${renderSetupSelection(changing)}<div class="screen">
+  const selected = state.selection;
+  const intro = selected.kind==='component' && route==='Rebuild' && selected.passport && !selected.draftOf;
+  return `<div class="screen">
+    ${header}
+    ${intro ? (header ? '' : studioHeader('Rebuild',selected.name,'Audit attached')) + briefField(selected) : ''}
     <div class="group">
-      <h1>What is the product built on?</h1>
-      <p class="muted">Asked once for this file. Libraries name their parts differently — a Radix tooltip has <code>Content</code>, Base UI has <code>Positioner</code> and <code>Popup</code> — so the v2 has to follow your code.</p>
+      <h1>Choose your UI library</h1>
+      <p class="muted">We’ll use its components for new designs. You only need to choose once per file.</p>
     </div>
 
     <div class="choices" role="radiogroup" aria-label="Base library">${rows}</div>
@@ -599,18 +711,21 @@ function renderSavedSource(p: ProjectProfile, choice: BaseId | undefined): strin
 }
 
 /** Setup asked with a component selected: show it was seen. */
-function renderSetupSelection(changing: boolean): string {
-  const sel = state.selection;
-  if (sel.kind === 'board') {
-    return `<div class="base-strip setup-selection"><span><strong>${esc(sel.name)}</strong> selected${changing ? '' : ' · one question before we start'}</span></div>`;
-  }
-  if (sel.kind !== 'component') return '';
-  const type = sel.stored?.type ?? guessType(sel.name);
-  const name = sel.draftOf ? `${sel.draftOf.name} · v2` : (type ?? sel.name);
-  const icon = sel.shape === 'set' ? ICON_SET : ICON_COMPONENT;
-  return `<div class="base-strip setup-selection">
-    ${icon}<span><strong>${esc(name)}</strong> selected${changing ? '' : ' · one question before we start'}</span>
-  </div>`;
+function studioHeader(symbol:'Create'|'Rebuild',name:string,sub:string){
+  return `<div class="ps-heading"><span class="ps-emblem">${icon(symbol)}</span><div><h2>${esc(name)}</h2><span class="caption">${esc(sub)}</span></div></div>`;
+}
+function briefField(sel:ComponentSel) {
+  return `<div class="group"><label class="want-label" for="want-text">What I want</label>
+    <textarea id="want-text" class="want-text" data-field="wantText" rows="4" spellcheck="true"
+      placeholder="What should change? What should stay the same?">${esc(requestFor(sel.nodeId).text)}</textarea></div>`;
+}
+function librarySettings() {
+  const p=state.profile;
+  if(!p) return '';
+  const failed=state.base.status==='error' && state.base.error.kind==='network';
+  return `<details class="studio-library" data-key="library" ${failed?'open':''}>
+    <summary>${icon('Rebuild')} Library settings <span class="caption">${esc(p.baseLabel)}</span>${icon('down')}</summary>
+    ${renderBaseStrip()}${renderBasePanel()}</details>`;
 }
 
 function renderBaseStrip(): string {
@@ -675,25 +790,42 @@ function renderHome(): string {
       : sel.kind === 'board'
         ? renderBoardSubject(sel)
         : renderNothingSelected(sel);
-  return `${renderBaseStrip()}${body}`;
+  return sel.kind==='component' && sel.draftOf || sel.kind==='board' ? renderBaseStrip()+body : body;
 }
 
+const modes = new Map<string, RebuildMode>();
+function modeOf(sel: ComponentSel) {
+  return modes.get(sel.nodeId) ?? 'draft';
+}
+function productOf(sel: ComponentSel) {
+  return sel.draftOf ? sel.draftOf.product : auditedProduct(sel.passport);
+}
+function typeOf(sel: ComponentSel) {
+  return rebuildType(sel.name, sel.stored, productOf(sel));
+}
+function modePicker(sel: ComponentSel) {
+  const options = [
+    ['draft', 'Create a draft', 'Keep the layout and compare changes.'],
+    ['scratch', 'Rebuild from scratch', 'Build a separate component from the code.'],
+  ];
+  return `<div class="rb-modes" role="group" aria-label="In Figma">${options.map(([id,title,detail]) =>
+    `<button data-action="rebuild-mode" data-mode="${id}" aria-pressed="${modeOf(sel) === id}"><b>${title}</b><span class="caption">${detail}</span></button>`
+  ).join('')}</div>`;
+}
 function renderSubject(sel: Extract<SelectionInfo, { kind: 'component' }>): string {
   if (sel.draftOf) return renderDraftSubject(sel, sel.draftOf);
+  const product = productOf(sel);
+  const type = typeOf(sel);
+  const header = studioHeader('Rebuild',sel.name, product ? 'In code · ' + product.type + ' (from audit)' : 'Choose what to do in Figma') + modePicker(sel);
   // Picked under New component before selecting this one: that's the proposal.
-  const fromTile = sel.stored === undefined ? state.newType : undefined;
-  const guessed = fromTile ?? guessType(sel.name);
-  const current = sel.stored?.type ?? guessed;
-  const thumb = current && isKnown(current) ? GLYPHS[current] : '';
-  const meta =
-    sel.shape === 'set'
-      ? `${ICON_SET}Component set · ${sel.variantCount} variant${sel.variantCount === 1 ? '' : 's'}`
-      : `${ICON_COMPONENT}Component`;
-
+  const fromTile = type === undefined && !sel.passport ? state.newType : undefined;
+  const guessed = fromTile ?? (sel.passport ? undefined : guessType(sel.name));
   let question: string;
-  if (sel.stored && !state.editingType) {
+  if (product) {
+    question = `<details class="rb-ref" data-key="product"><summary>Later in code · Update ${esc(product.type)}</summary>${esc(product.ref)}</details>`;
+  } else if (type && !state.editingType) {
     question = `<div class="question">
-      <div class="confirmed"><span class="check" aria-hidden="true">✓</span><span>Type: <span class="label">${esc(sel.stored.type)}</span></span>
+      <div class="confirmed"><span class="check" aria-hidden="true">✓</span><span>In code · <span class="label">${esc(type)}</span></span>
       <span class="spacer" style="flex:1"></span><button class="link" data-action="edit-type">Change</button></div>
     </div>`;
   } else {
@@ -701,7 +833,7 @@ function renderSubject(sel: Extract<SelectionInfo, { kind: 'component' }>): stri
       ? `<p class="ask">Make it a <b>${esc(fromTile)}</b>? <span class="caption">You picked it under New component.</span></p>`
       : guessed
         ? `<p class="ask">Looks like a <b>${esc(guessed)}</b> — right?</p>`
-        : `<p class="ask">What type of component is it?</p>`;
+        : `<p class="ask">Which component should we use in code?</p>`;
     const yes = guessed
       ? `<button class="btn btn-primary" data-action="confirm-guess" data-type="${esc(guessed)}" data-how="${fromTile ? 'picked' : 'guessed'}">Yes, ${esc(guessed)}</button>`
       : '';
@@ -716,20 +848,17 @@ function renderSubject(sel: Extract<SelectionInfo, { kind: 'component' }>): stri
     </div>`;
   }
 
+  const early=!type || state.editingType;
+
   return `<div class="screen">
-    <div class="subject">
-      <div class="thumb">${thumb || `<span class="caption">?</span>`}</div>
-      <div>
-        <div class="name">${esc(sel.name)}</div>
-        <div class="caption">${meta}</div>
-      </div>
-    </div>
+    ${header}
     ${question}
-    ${renderDraftSection(sel)}
-    ${renderRequest(sel)}
-    ${renderBasePanel()}
+    ${lookupFor(sel.nodeId)?.kind === 'found' ? renderDraftSection(sel) : ''}
+    ${early ? briefField(sel) : renderRequest(sel)}
+    ${lookupFor(sel.nodeId)?.kind !== 'found' ? renderDraftSection(sel) : ''}
+    ${librarySettings()}
   </div>
-  ${renderFoot(sel.stored !== undefined, undefined, sel)}`;
+  ${renderFoot(!!type, sel)}`;
 }
 
 // ---------- v2 and its plan board ----------
@@ -807,22 +936,49 @@ function tableDetails(lookup: FoundLookup, open = false): string {
 }
 
 /** Above "What I want": is there a v2 of this component yet? */
+function comparisonPanel(source: string, result: FoundLookup, compact = false) {
+  if (source === result.nodeId) return '';
+  const c = comparison;
+  const button = `<button class="btn btn-secondary" data-action="compare" data-source="${esc(source)}" data-draft="${esc(result.nodeId)}">${c?.draft===result.nodeId ? 'Refresh comparison' : 'Compare before &amp; after'}</button>`;
+  if (!c || c.source !== source || c.draft !== result.nodeId) return compact ? '' : button;
+  const side = (label: string, image: typeof c.before) => `<div><b>${label}</b>
+    ${image ? `<button data-action="show-node" data-node="${esc(image.id)}" title="Show in Figma">
+      ${image.png ? `<img alt="${label}" src="data:image/png;base64,${esc(image.png)}">` : 'Show in Figma'}</button>
+      <span class="caption">${esc(image.size)}</span>` : '<p>Not present</p>'}</div>`;
+  return `<div class="group">
+    <select class="input" aria-label="Compare variant" data-compare="${esc(source)}" data-draft="${esc(c.draft)}">
+      ${c.names.map((n,i)=>`<option value="${i}" ${i===c.index?'selected':''}>${esc(n)}</option>`).join('')}
+    </select>
+    <div class="rb-compare">${side('Before',c.before)}${side('After',c.after)}</div>
+    ${button}</div>`;
+}
+
+app.addEventListener('change', event => {
+  const el = event.target;
+  if (el instanceof HTMLSelectElement && el.dataset.compare && el.dataset.draft) {
+    send({type:'compare',source:el.dataset.compare,draft:el.dataset.draft,index:Number(el.value)});
+  }
+});
+
 function renderDraftSection(sel: ComponentSel): string {
-  if (sel.stored === undefined || state.editingType) return '';
+  if (!typeOf(sel) || state.editingType) return '';
   const lookup = lookupFor(sel.nodeId);
   if (lookup?.kind === 'found') {
-    const more = lookup.others > 0 ? `<p class="caption">${lookup.others} older v2${lookup.others === 1 ? '' : 's'} of this component on the page — showing the newest.</p>` : '';
-    return `<section class="draft-card is-ready" aria-live="polite">
+    const mismatch = typeOf(sel) !== lookup.draft.type;
+    const inFooter = !promptBlocker(true, sel) && !codeBlocker(sel.nodeId);
+    const more = lookup.others > 0 ? `<p class="caption">Showing the latest of ${lookup.others + 1} results.</p>` : '';
+    return `<section class="draft-card ${mismatch ? 'rb-conflict' : 'is-ready'}" aria-live="polite">
       <div class="draft-head">
-        <span class="draft-icon">${ICON_DRAFT_READY}</span>
-        <div class="draft-title"><div class="label">${esc(lookup.name)} is ready</div><div class="caption">${esc(v2Meta(lookup))}</div></div>
+        <span class="draft-icon">${mismatch ? icon('difference') : ICON_DRAFT_READY}</span>
+        <div class="draft-title"><div class="label">${esc(lookup.name)}</div><div class="caption">${esc(mismatch ? codeBlocker(sel.nodeId) || '' : v2Meta(lookup))}</div></div>
       </div>
       <div class="row">
-        <button class="btn btn-secondary" data-action="show-node" data-node="${esc(lookup.nodeId)}">Show v2</button>
+        <button class="btn btn-secondary" data-action="show-node" data-node="${esc(lookup.nodeId)}">Show result</button>
         ${planButton(lookup)}
       </div>
+      ${comparisonPanel(sel.nodeId, lookup, inFooter)}
       ${tableDetails(lookup)}
-      ${codeStep(sel)}
+      ${mismatch || inFooter ? '' : codeStep(sel)}
       ${more}
     </section>`;
   }
@@ -839,14 +995,13 @@ function renderDraftSection(sel: ComponentSel): string {
     </section>
     ${codeStep(sel)}`;
   }
-  if (state.copied?.kind !== 'plan' || state.copied.forNode !== sel.nodeId) return codeStep(sel);
+  if (state.copied?.kind !== 'plan' || state.copied.forNode !== sel.nodeId) return '';
   return `<section class="draft-card" aria-live="polite">
     <div class="draft-head">
       <span class="draft-icon is-wait">${ICON_WAIT}</span>
-      <div class="draft-title"><div class="label">Waiting for ${esc(sel.name)} · v2</div><div class="caption">Paste the prompt to your agent. The v2 and its plan show up here when they’re on the page.</div></div>
+      <div class="draft-title"><div class="label">Waiting for ${esc(outputName(sel.name,modeOf(sel) === 'scratch' ? 'scratch' : 'draft'))}</div><div class="caption">Paste the prompt to your agent. The comparison will appear here when ready.</div></div>
     </div>
-  </section>
-  ${codeStep(sel)}`;
+  </section>`;
 }
 
 /** Why "Copy code prompt" can't be used yet; undefined when it can. */
@@ -855,6 +1010,16 @@ function codeBlocker(sourceNodeId: string): string | undefined {
   if (lookup?.kind === 'newer') return 'Update the plugin to read this v2.';
   if (lookup?.kind === 'same') return 'The v2 is your component itself: run the plan prompt again.';
   if (lookup?.kind !== 'found') return 'Run the plan prompt first.';
+  const sel = state.selection;
+  if (sel.kind === 'component') {
+    if (sel.draftOf?.unavailable) return 'Open the original and check its passport first.';
+    if (sel.draftOf && sel.nodeId !== lookup.nodeId) return 'Open the latest result first.';
+    if (typeof lookup.draft.type !== 'string' || !lookup.draft.type.trim()) return 'Refresh this draft to confirm its code target.';
+    const expected = sel.draftOf ? sel.draftOf.product?.type : typeOf(sel);
+    if (!sel.draftOf && (sel.passportError || sel.pendingAt)) return 'Finish reviewing the audit first.';
+    if (!sel.draftOf && !expected) return 'Confirm the component in code first.';
+    if (expected && lookup.draft.type !== expected) return 'This draft uses ' + lookup.draft.type + '. Make a new draft for ' + expected + ' first.';
+  }
   if (lookup.rows === undefined) return 'Wait for the table on the v2 — the agent writes it last.';
   if (state.file.fileKey === undefined) return 'Paste the link to this file first.';
   if (state.profile === undefined) return 'Choose the base first.';
@@ -872,7 +1037,7 @@ function codeStep(sel: ComponentSel): string {
 
 /** The main thing on the screen: what the designer wants, in words, and what to look at. */
 function renderRequest(sel: ComponentSel): string {
-  if (sel.stored === undefined || state.editingType) return '';
+  if (!typeOf(sel) || state.editingType) return '';
   const r = requestFor(sel.nodeId);
   const refs = r.references
     .map(
@@ -885,15 +1050,12 @@ function renderRequest(sel: ComponentSel): string {
     )
     .join('');
   return `<section class="want">
-    <label class="want-label" for="want-text">What I want</label>
-    <textarea id="want-text" class="want-text" data-field="wantText" rows="5" spellcheck="true"
-      placeholder="e.g. Keep my spacing. Add a close button in the header. Should the Compact density stay a popover?">${esc(r.text)}</textarea>
-    <p class="caption">In your own words, any language. The agent rebuilds ${esc(sel.name)} from the base and follows this.</p>
+    ${briefField(sel)}
     ${renderLook(r.look)}
-    ${renderTarget(r.target)}
+    ${productOf(sel) ? '' : renderTarget(r.target)}
     <div class="refs">
-      <div class="sub-head"><span class="label">References</span><span class="caption">${r.references.length > 0 ? r.references.length : 'Optional'}</span></div>
-      ${refs ? `<ul class="ref-list">${refs}</ul>` : '<p class="caption">Frames to learn from: your other variants, a pasted screenshot of another product.</p>'}
+
+      ${refs ? `<ul class="ref-list">${refs}</ul>` : ''}
       <div><button class="btn btn-ghost" data-action="pick-refs">${ICON_PLUS}Add references</button></div>
     </div>
     ${renderPromptBox(sel)}
@@ -901,8 +1063,8 @@ function renderRequest(sel: ComponentSel): string {
 }
 
 const LOOK_OPTIONS: readonly { readonly look: RequestLook; readonly label: string; readonly caption: string }[] = [
-  { look: 'repo', label: 'Code', caption: 'The v2 keeps the product’s current look. Ask for single changes in words above.' },
-  { look: 'designer', label: 'My design', caption: 'The v2 keeps the look you drew; the code changes to match.' },
+  { look: 'repo', label: 'Product', caption: 'Use the colors, spacing and type from the product.' },
+  { look: 'designer', label: 'My design', caption: 'Keep the styling of your selected component.' },
 ];
 
 /** Whose look the v2 keeps (CONTRACT §4a `request.look`): two options, the code's by default. */
@@ -913,7 +1075,7 @@ function renderLook(look: RequestLook): string {
   ).join('');
   return `<div class="look">
     <div class="look-row">
-      <span class="label" id="look-label">Keep the look of</span>
+      <span class="label" id="look-label">Style</span>
       <div class="seg" role="group" aria-labelledby="look-label">${buttons}</div>
     </div>
     <p class="caption">${esc(on?.caption ?? '')}</p>
@@ -921,11 +1083,11 @@ function renderLook(look: RequestLook): string {
 }
 
 const TARGET_OPTIONS: readonly { readonly target: RequestTarget; readonly label: string; readonly caption: string }[] = [
-  { target: 'v2', label: 'New v2', caption: 'The code gets a new v2 next to the current component. Nothing that uses the old one changes.' },
+  { target: 'v2', label: 'New version', caption: 'Existing screens keep their current component.' },
   {
     target: 'existing',
-    label: 'Update existing',
-    caption: 'The current component changes in place and keeps its API. The plan lists every place that uses it; a breaking change waits for your OK.',
+    label: 'Update',
+    caption: 'Update the component used by existing screens. Review any breaking changes first.',
   },
 ];
 
@@ -938,7 +1100,7 @@ function renderTarget(target: RequestTarget): string {
   ).join('');
   return `<div class="look target">
     <div class="look-row">
-      <span class="label" id="target-label">Result</span>
+      <span class="label" id="target-label">Later in code</span>
       <div class="seg" role="group" aria-labelledby="target-label">${buttons}</div>
     </div>
     <p class="caption">${esc(on?.caption ?? '')}</p>
@@ -994,7 +1156,8 @@ function renderPromptBox(sel: { readonly nodeId: string }): string {
       <p class="copy-status${c.ok ? ' is-ok' : ''}" role="status">${
         c.ok ? '✓ Copied — paste it to your agent' : 'Couldn’t copy automatically — click the text, then ⌘C.'
       }</p>
-      <textarea class="prompt-text" readonly rows="8" data-prompt spellcheck="false">${esc(c.text)}</textarea>
+      <details class="prompt-preview" data-key="preview" ${c.ok?'':'open'}><summary>View agent prompt</summary>
+      <textarea class="prompt-text" readonly rows="8" data-prompt spellcheck="false">${esc(c.text)}</textarea></details>
     </div>`);
   }
   if (state.file.how === 'pasted' && state.file.fileKey) {
@@ -1008,13 +1171,13 @@ function renderDraftSubject(sel: ComponentSel, of: { nodeId: string; name: strin
   const lookup = lookupFor(of.nodeId);
   const mine = lookup?.kind === 'found' && lookup.nodeId === sel.nodeId ? lookup : undefined;
   // The v2 is where the next step lives: the code prompt (it is built from the component this v2 belongs to).
-  const blocker = lookup === undefined ? 'Reading the v2…' : codeBlocker(of.nodeId);
+  const blocker = lookup === undefined ? 'Reading the draft…' : codeBlocker(of.nodeId);
   return `<div class="screen">
     <div class="subject">
-      <div class="thumb"><span class="draft-icon">${ICON_DRAFT_READY}</span></div>
+      <div class="thumb"><span class="draft-icon">${blocker ? ICON_WAIT : ICON_DRAFT_READY}</span></div>
       <div>
         <div class="name">${esc(sel.name)}</div>
-        <div class="caption">v2 of “${esc(of.name)}” · built by the agent${mine ? ` · ${esc(v2Meta(mine))}` : ''}</div>
+        <div class="caption">Draft of “${esc(of.name)}” · built by the agent${mine ? ` · ${esc(v2Meta(mine))}` : ''}</div>
       </div>
     </div>
     <div class="row">
@@ -1022,6 +1185,7 @@ function renderDraftSubject(sel: ComponentSel, of: { nodeId: string; name: strin
       ${mine ? planButton(mine) : ''}
     </div>
     <section class="draft-card is-ready">
+      ${mine ? comparisonPanel(of.nodeId,mine) : ''}
       ${mine ? tableDetails(mine, true) : '<p class="caption">Reading the table…</p>'}
     </section>
     <p class="caption">To change it, select ${esc(of.name)}, say what you want and copy the plan prompt again.</p>
@@ -1047,7 +1211,7 @@ function renderBoardSubject(sel: BoardSel): string {
     </div>
     <div class="row">
       ${sel.sourceNodeId ? `<button class="btn btn-secondary" data-action="show-node" data-node="${esc(sel.sourceNodeId)}">Back to ${esc(sel.sourceName)}</button>` : ''}
-      ${v2 ? `<button class="btn btn-secondary" data-action="show-node" data-node="${esc(v2.nodeId)}">Show v2</button>` : ''}
+      ${v2 ? `<button class="btn btn-secondary" data-action="show-node" data-node="${esc(v2.nodeId)}">Show result</button>` : ''}
     </div>
   </div>
   <div class="foot"><span class="hint">Answer the questions in your agent’s chat. Then go back to ${esc(sel.sourceName)} and copy the code prompt.</span></div>`;
@@ -1239,14 +1403,11 @@ function placeOf(sel: PlaceSel): { pageId: string; pageName: string; container: 
 }
 
 function renderNothingSelected(sel: PlaceSel): string {
-  const lead =
-    sel.kind === 'not-component'
-      ? `<div><div class="label">This isn’t a component</div><div class="caption">Select one component set to rebuild it — or a section or an empty frame to put a new one in.</div></div>`
-      : sel.kind === 'place'
-        ? `<div><div class="label">New component goes in “${esc(sel.name)}”</div><div class="caption">Pick its type below. Or select a component set to rebuild it.</div></div>`
-        : `<div><div class="label">Select a component set on the canvas</div><div class="caption">To rebuild it. Or start a new one below — it goes on this page, or in a section you select.</div></div>`;
-
-  const selectedHidden = state.newType !== undefined && COMPONENT_TYPES.indexOf(state.newType as KnownType) >= COMMON_TILES;
+  const destination = sel.kind==='place' ? sel.name : sel.page?.name;
+  const title = state.newType ? 'New '+state.newType : 'Create a component';
+  const lead = studioHeader('Create',title,sel.kind==='not-component'?'Select a section or click the canvas':destination?'In '+destination:'On this page');
+  const selectedHidden =
+    state.newType !== undefined && COMPONENT_TYPES.indexOf(state.newType as KnownType) >= COMMON_TILES;
   const all = state.showAllTypes || selectedHidden;
   const shown = all ? COMPONENT_TYPES : COMPONENT_TYPES.slice(0, COMMON_TILES);
   const tiles = shown.map(
@@ -1256,39 +1417,39 @@ function renderNothingSelected(sel: PlaceSel): string {
   ).join('');
   const more = all
     ? ''
-    : `<button class="btn btn-ghost tiles-more" data-action="more-types">More types (${COMPONENT_TYPES.length - COMMON_TILES}): ${COMPONENT_TYPES.slice(COMMON_TILES).join(', ')}</button>`;
+    : `<button class="btn btn-ghost tiles-more" data-action="more-types">Show ${COMPONENT_TYPES.length - COMMON_TILES} more types ${icon('down')}</button>`;
 
   const want = state.newType
     ? `<section class="want">
         <label class="want-label" for="new-want">What I want</label>
         <textarea id="new-want" class="want-text" data-field="newWant" rows="4" spellcheck="true"
-          placeholder="e.g. Success, error and info kinds, each with an icon, title, description and a close button.">${esc(state.fields.newWant ?? '')}</textarea>
-        <p class="caption">In your own words, any language. The agent builds a new ${esc(state.newType)} from the base with the repo’s look and follows this.</p>
+          placeholder="Where will you use it? Which states and sizes do you need?">${esc(state.fields.newWant ?? '')}</textarea>
         ${renderPromptBox({ nodeId: NEW_KEY })}
       </section>`
     : '';
 
   return `<div class="screen">
-    <div class="prompt-empty">${ICON_CURSOR}${lead}</div>
-    <div class="group">
-      <div class="row"><span class="label" style="flex:1">New component</span><span class="caption">Start from the base library</span></div>
+    ${lead}
+    ${state.newType?`<div class="question confirmed-type"><span>Type · <b>${esc(state.newType)}</b></span>
+      <button class="link" data-action="pick-new" data-type="${esc(state.newType)}">Change</button></div>`: `<div class="group">
+      <span class="want-label">Choose a type</span>
       <div class="tiles">${tiles}</div>
       ${more}
       <div class="row">
-        <input class="input" data-field="newTypeText" list="known-types-new" placeholder="Something else? Type its name" value="${esc(state.fields.newTypeText ?? (state.newType && !isKnown(state.newType) ? state.newType : ''))}" />
+        <input class="input" data-field="newTypeText" list="known-types-new" placeholder="Or enter a custom type" value="${esc(state.fields.newTypeText ?? (state.newType && !isKnown(state.newType) ? state.newType : ''))}" />
         <button class="btn btn-secondary" data-action="set-new-typed">Set</button>
       </div>
       <datalist id="known-types-new">${COMPONENT_TYPES.map((t) => `<option value="${esc(t)}"></option>`).join('')}</datalist>
-    </div>
+    </div>`}
     ${want}
-    ${state.newType ? renderBasePanel() : ''}
+    ${librarySettings()}
   </div>
   ${renderNewFoot(sel)}`;
 }
 
 /** Why "Copy plan prompt" can't be used for a new component yet; undefined when it can. */
 function newBlocker(sel: PlaceSel): string | undefined {
-  if (state.newType === undefined) return 'Pick a type to start a new component — or select a component set to rebuild it.';
+  if (state.newType === undefined) return 'Choose a component type.';
   if (sel.kind === 'not-component') return 'Select a section or an empty frame to put it in — or nothing, for this page.';
   if (placeOf(sel) === undefined) return 'Click the canvas once, then come back — the plugin needs the page.';
   if (state.base.status === 'loading') return 'Reading the base…';
@@ -1304,7 +1465,7 @@ function renderNewFoot(sel: PlaceSel): string {
   const hint =
     blocker !== undefined
       ? esc(blocker)
-      : `Copies a prompt: a new <span class="label">${esc(newComponentName(state.newType ?? ''))}</span> from the base ${esc(where)}, and a plan.`;
+      : `New draft ${esc(where)}.`;
   return `<div class="foot">
     <span class="hint">${hint}${blocker === undefined ? reminderLine() : ''}</span>
     <button class="btn btn-primary" data-action="copy-new-prompt" ${blocker === undefined ? '' : 'disabled'}>Copy plan prompt</button>
@@ -1314,6 +1475,8 @@ function renderNewFoot(sel: PlaceSel): string {
 /** Why "Copy plan prompt" can't be used yet; undefined when it can. */
 function promptBlocker(typeSet: boolean, sel: ComponentSel | undefined): string | undefined {
   if (sel === undefined) return 'Draw or select your component — the v2 goes next to it.';
+  if (sel.remote) return 'Open the main component in its library.';
+  if (sel.passportError || sel.pendingAt || dirty(editor(sel),sel.passport)) return 'Finish the review in Passport first.';
   if (!typeSet || state.editingType) return 'Confirm the type to continue.';
   if (state.base.status === 'loading') return 'Reading the base…';
   // No open sources (e.g. "Other") is fine — the agent reads the library in the repo.
@@ -1322,19 +1485,19 @@ function promptBlocker(typeSet: boolean, sel: ComponentSel | undefined): string 
   return undefined;
 }
 
-function renderFoot(typeSet: boolean, newType?: string, sel?: ComponentSel): string {
+function renderFoot(typeSet: boolean, sel: ComponentSel): string {
   const blocker = promptBlocker(typeSet, sel);
-  const ready = sel !== undefined && lookupFor(sel.nodeId)?.kind === 'found';
-  const hint =
-    blocker !== undefined
-      ? newType && sel === undefined
-        ? `New <span class="label">${esc(newType)}</span> — draw or select your component; the v2 goes next to it.`
-        : esc(blocker)
-      : ready
-        ? 'Updates the v2 and its plan with what you wrote.'
-        : 'Copies a prompt for your agent: a v2 next to yours, and a plan.';
+  const result = lookupFor(sel.nodeId);
+  if (!blocker && result?.kind === 'found' && !codeBlocker(sel.nodeId)) {
+    const compared = comparison?.source === sel.nodeId && comparison.draft === result.nodeId;
+    const next = compared
+      ? '<button class="btn btn-primary" data-action="copy-code-prompt">Copy code prompt</button>'
+      : `<button class="btn btn-primary" data-action="compare" data-source="${esc(sel.nodeId)}" data-draft="${esc(result.nodeId)}">Compare changes</button>`;
+    return `<div class="foot"><button class="btn btn-secondary" data-action="copy-prompt">Copy plan prompt</button>${next}</div>`;
+  }
+  const hint = blocker ?? outputName(sel.name, modeOf(sel)) + ' · Original unchanged';
   return `<div class="foot">
-    <span class="hint">${hint}${blocker === undefined ? reminderLine() : ''}</span>
+    <span class="hint">${esc(hint)}${blocker === undefined ? reminderLine() : ''}</span>
     <button class="btn btn-primary" data-action="copy-prompt" ${blocker === undefined ? '' : 'disabled'}>Copy plan prompt</button>
   </div>`;
 }
@@ -1364,10 +1527,13 @@ function copyText(text: string): boolean {
 function copyPrompt() {
   const sel = state.selection;
   if (sel.kind !== 'component' || state.profile === undefined || state.base.status === 'loading') return;
-  const type = sel.stored?.type;
-  if (type === undefined) return;
-  const request = saveRequestNow(sel.nodeId);
+  const type = typeOf(sel);
+  const mode = modeOf(sel);
+  if (!type || promptBlocker(true, sel)) return;
+  const product = productOf(sel);
+  const request = saveRequestNow(sel.nodeId, !!product);
   const text = buildPlanPrompt({
+    mode, product,
     profile: state.profile,
     type,
     source: {
@@ -1382,11 +1548,16 @@ function copyPrompt() {
     spec: state.base.status === 'ready' ? state.base.spec : undefined,
     request,
   });
-  copyAndShow('plan', sel.nodeId, text);
+  const evidence = sel.passport ? '\n\n'+planContext(sel.passport) : '';
+  copyAndShow('plan', sel.nodeId, text+evidence);
 }
 
+function createPlace(sel: ComponentSel): PlaceSel {
+  return { kind: 'none', page: { id: sel.pageId ?? '0:1', name: sel.pageName } };
+}
 function copyNewPrompt() {
-  const sel = state.selection;
+  const sel =
+    route === 'Create' && state.selection.kind === 'component' ? createPlace(state.selection) : state.selection;
   if (sel.kind === 'component' || sel.kind === 'board' || state.profile === undefined) return;
   if (state.newType === undefined || newBlocker(sel) !== undefined) return;
   const target = placeOf(sel);
@@ -1418,12 +1589,14 @@ function copyAndShow(kind: PromptKind, forNode: string, text: string) {
       () => undefined
     );
   }
+  app.querySelector('.copy-status')?.scrollIntoView({ block: 'center' });
   if (ok) send({ type: 'notify', message: `${kind === 'plan' ? 'Plan' : 'Code'} prompt copied — paste it to your agent` });
 }
 
 /** The latest request, saved on the component now (a pending typing save is folded in). */
-function saveRequestNow(nodeId: string): RequestRecord {
+function saveRequestNow(nodeId: string, existing = false): RequestRecord {
   const r = requestFor(nodeId);
+  if (existing) r.target = 'existing';
   const request = buildRequest(r.text, r.references, r.look, r.target);
   if (pendingSave === nodeId) {
     if (saveTimer !== undefined) clearTimeout(saveTimer);
@@ -1443,10 +1616,12 @@ function copyCodePrompt() {
   if (state.profile === undefined || codeBlocker(sourceId) !== undefined) return;
   const lookup = lookupFor(sourceId);
   if (lookup?.kind !== 'found') return;
-  const request = saveRequestNow(sourceId);
+  const product = productOf(sel);
+  const request = saveRequestNow(sourceId, !!product);
   const text = buildCodePrompt({
     profile: state.profile,
-    type: sel.stored?.type ?? lookup.draft.type,
+    type: lookup.draft.type,
+    product,
     source: { nodeId: sourceId, name: sourceName },
     fileKey: state.file.fileKey,
     v2: { nodeId: lookup.nodeId, name: lookup.name, resolvedVersion: lookup.draft.resolvedVersion, summary: state.draft?.v2Summary },
@@ -1597,9 +1772,59 @@ function fieldValue(name: string): string {
 }
 
 app.addEventListener('click', (e) => {
+  const finding = (e.target as Element).closest('.ps-finding > summary')?.parentElement;
+  if (finding instanceof HTMLDetailsElement && !finding.open) {
+    // Wait for native disclosure, then reveal the comparison without hiding its title.
+    requestAnimationFrame(() => {
+      const screen = finding.closest('.screen');
+      if (!screen || !finding.open) return;
+      const bounds = finding.getBoundingClientRect();
+      const viewport = screen.getBoundingClientRect();
+      if (bounds.bottom > viewport.bottom || bounds.top < viewport.top) {
+        finding.scrollIntoView({ block: 'start' });
+      }
+    });
+  }
   const el = (e.target as HTMLElement).closest<HTMLElement>('[data-action]');
   if (!el) return;
   const action = el.dataset.action;
+  if (action==='evidence' && state.selection.kind==='component') {
+    const row=state.selection.passport?.inspection.rows[Number(el.dataset.index)];
+    if(row && el.dataset.node && !(el.tagName==='SUMMARY' && el.parentElement?.hasAttribute('open'))) {
+      send({type:'focus-evidence',anchor:state.selection.nodeId,finding:row.id,nodeId:el.dataset.node});
+    }
+    return;
+  }
+  if ((action==='decision' || action==='filter') && state.selection.kind==='component' && state.selection.passport) {
+    const draft=editor(state.selection);
+    draft.showResults = false;
+    if (action==='filter') {
+      draft.filter=el.dataset.filter as Editor['filter'];
+    } else {
+      const r=state.selection.passport.inspection.rows[Number(el.dataset.index)]!;
+      const old=draft.decisions.find(d=>d.id===r.id);
+      const choice=el.dataset.choice as 'apply'|'keep'|'skip';
+      draft.decisions=draft.decisions.filter(d=>d.id!==r.id);
+      if (choice!==old?.choice) draft.decisions.push({id:r.id,choice,reason:old?.reason ?? '',option:''});
+    }
+    draft.message=draft.output=undefined;
+    render();
+    return;
+  }
+  if (action === 'route') {
+    if (state.selection.kind==='component' && state.selection.evidenceNode) {
+      send({type:'show-node',nodeId:state.selection.nodeId});
+    }
+    route = el.dataset.route as Route;
+    state.copied = undefined;
+    render();
+    app.querySelector('.screen')?.scrollTo(0, 0);
+    return;
+  }
+  if (action?.startsWith('pass-') && state.selection.kind === 'component') {
+    passportAction(action.slice(5), state.selection);
+    return;
+  }
   switch (action) {
     case 'choose': {
       state.setup.choice = (el as HTMLInputElement).value as BaseId;
@@ -1659,7 +1884,7 @@ app.addEventListener('click', (e) => {
       saveType(el.dataset.type ?? '', el.dataset.how === 'picked' ? 'picked' : 'guessed');
       return;
     case 'set-typed': {
-      const t = resolveTypedType(fieldValue('typeText'));
+      const t = fieldValue('typeText').trim();
       if (t === '') {
         (app.querySelector('[data-field="typeText"]') as HTMLInputElement | null)?.focus();
         return;
@@ -1677,6 +1902,7 @@ app.addEventListener('click', (e) => {
       delete state.fields.newTypeText;
       if (state.copied?.forNode === NEW_KEY) state.copied = undefined;
       render();
+      app.querySelector('.screen')?.scrollTo(0,0);
       return;
     }
     case 'copy-prompt':
@@ -1713,6 +1939,19 @@ app.addEventListener('click', (e) => {
       }
       state.picking = undefined;
       send({ type: 'pick-end', subjectNodeId: p.subjectNodeId });
+      render();
+      return;
+    }
+    case 'compare':
+      if (el.dataset.source && el.dataset.draft) send({type:'compare',source:el.dataset.source,draft:el.dataset.draft,index:comparison?.draft===el.dataset.draft ? comparison.index : 0});
+      return;
+    case 'rebuild-mode': {
+      const sel = state.selection;
+      const mode = el.dataset.mode;
+      if (sel.kind !== 'component' || (mode !== 'scratch' && mode !== 'draft')) return;
+      modes.set(sel.nodeId, mode);
+      comparison = undefined;
+      state.copied = undefined;
       render();
       return;
     }
@@ -1772,9 +2011,123 @@ app.addEventListener('click', (e) => {
       const t = resolveTypedType(fieldValue('newTypeText'));
       state.newType = t || undefined;
       render();
+      app.querySelector('.screen')?.scrollTo(0,0);
       return;
     }
   }
+});
+
+function passportAction(action: string, sel: ComponentSel) {
+  const draft = editor(sel),
+    p = sel.passport;
+  draft.output = undefined;
+  draft.message = undefined;
+  try {
+    if (action === 'review' && p) {
+      draft.showResults = false;
+      draft.filter = 'difference';
+      const pending = p.inspection.rows.flatMap((row, index) =>
+        row.status === 'difference' && !draft.decisions.some(d => d.id === row.id) ? [index] : []);
+      const next = pending.find(index => !app.querySelector(`[data-key="finding-${index}"][open]`));
+      const index = next ?? pending[0] ?? p.inspection.rows.findIndex(r => r.status === 'difference');
+      render();
+      const finding = app.querySelector<HTMLDetailsElement>(`[data-key="finding-${index}"]`);
+      if (finding) {
+        finding.open = true;
+        finding.querySelector('summary')?.focus({ preventScroll: true });
+        finding.scrollIntoView({ block: 'start' });
+      }
+      return;
+    } else if (action === 'confirm' && p) {
+      review(p, draft.decisions, p.revision);
+      draft.confirming = true;
+    } else if (action === 'edit') {
+      draft.confirming = false;
+    } else if (action === 'results' || action === 'overview') {
+      draft.showResults = action === 'results';
+    } else if (action==='cancel') {
+      draft.waiting=false;
+      draft.pasting=false;
+      void storage.set(waitingKey(sel),false);
+    } else if (action === 'paste' || action === 'back') {
+      draft.pasting = action === 'paste';
+      draft.recovery = draft.pasteError = undefined;
+    } else if (action === 'convert') {
+      const text = conversionPrompt(state.file.fileKey!, sel.nodeId, draft.context, draft.pasted ?? '', p, document.documentElement.lang);
+      if (copyText(text)) draft.message = 'Request copied. Paste it into the same chat.';
+      else draft.output = text;
+    } else if (action === 'refresh') {
+      draft.checking = true;
+      draft.message = 'Checking Figma…';
+      send({ type: 'refresh' });
+    }
+    else if (action === 'discard') editors.delete(sel.nodeId);
+    else if (action === 'save' || action === 'import' || action === 'manual') {
+      if (action === 'manual') {
+        if (!draft.pasted?.trim()) throw Error('Paste the agent reply first.');
+        pastedInspection(draft.pasted, state.file.fileKey!, sel.nodeId, draft.revision);
+        draft.recovery = draft.pasteError = undefined;
+      }
+      if (action === 'save' && p) review(p, draft.decisions, p.revision);
+      draft.busy = true;
+      send({
+        type: 'save-passport',
+        nodeId: sel.nodeId,
+        revision: draft.revision,
+        decisions: draft.decisions,
+        pasted: action === 'manual' ? draft.pasted : undefined,
+        importAt: action === 'import' ? sel.pendingAt : undefined,
+      });
+    } else if (action === 'report' || action === 'prepare' || action === 'audit' || action === 'sync' || action === 'verify') {
+      const text =
+        action === 'report'
+          ? report(p!)
+          : action === 'prepare' ? prepareSyncPrompt(p!, document.documentElement.lang) : passportPrompt(
+              action,
+              state.file.fileKey!,
+              sel.nodeId,
+              action === 'audit' ? draft.context : p!.inspection.context,
+              p,
+              document.documentElement.lang
+            );
+      const copied = copyText(text);
+      if (action!=='report') {
+        draft.pasting = false;
+        draft.recovery = draft.pasteError = undefined;
+        draft.pasted = undefined;
+        draft.waiting=action;
+        void storage.set(waitingKey(sel),{revision:draft.revision,action});
+        send({type:'refresh'});
+      }
+      draft.message = copied
+        ? action === 'report'
+          ? 'Report copied'
+          : 'Prompt copied · Paste into your agent'
+        : 'Select and copy the text below.';
+      if (!copied) draft.output = text;
+    }
+  } catch (err) {
+    if (action === 'manual') {
+      draft.pasteError = (err as Error).message;
+      draft.recovery = err instanceof ReplyError ? err.recovery : undefined;
+    }
+    else draft.message = String(err);
+  }
+  render();
+  if (action === 'paste') app.querySelector<HTMLTextAreaElement>('#agent-reply')?.focus();
+  if (['confirm', 'edit', 'results', 'overview'].includes(action) || draft.output || (draft.waiting && !draft.pasting) || action === 'paste' || action === 'back') app.querySelector('.screen')?.scrollTo(0, 0);
+}
+app.addEventListener('change', (event) => {
+  const el = event.target as HTMLSelectElement,
+    sel = state.selection;
+  if (!el.dataset.pass || sel.kind !== 'component' || !sel.passport) return;
+  const r = sel.passport.inspection.rows[Number(el.dataset.index)]!;
+  const draft = editor(sel);
+  const old = draft.decisions.find((d) => d.id === r.id);
+  if (old && el.dataset.pass === 'option') old.option = el.value;
+  draft.message = undefined;
+  draft.output = undefined;
+  render();
 });
 
 // Text fields update state without re-rendering (keeps focus and caret).
@@ -1782,6 +2135,35 @@ app.addEventListener('input', (e) => {
   const el = e.target as HTMLInputElement;
   const field = el.dataset.field;
   const sel = state.selection;
+  if (sel.kind === 'component' && field === 'passPaste') {
+    const draft = editor(sel);
+    draft.pasted = el.value;
+    draft.recovery = undefined;
+    draft.pasteError = draft.output = draft.message = undefined;
+    render();
+    return;
+  }
+  if (sel.kind === 'component' && field === 'passContext') {
+    editor(sel).context = el.value;
+    return;
+  }
+  if (sel.kind === 'component' && field === 'passNote') {
+    const id = sel.passport!.inspection.rows[Number(el.dataset.index)]!.id;
+    const draft = editor(sel);
+    draft.decisions = draft.decisions.filter((d) => d.id !== id);
+    if (el.value.trim()) draft.decisions.push({ id, choice: 'note', reason: el.value, option: '' });
+    render();
+    return;
+  }
+  if (sel.kind === 'component' && field === 'passReason') {
+    const id = sel.passport?.inspection.rows[Number(el.dataset.index)]?.id;
+    const d = editor(sel).decisions.find((d) => d.id === id);
+    if (d) {
+      d.reason = el.value;
+      render();
+    }
+    return;
+  }
   if (sel.kind === 'component' && (field === 'wantText' || field === 'refOnly')) {
     const r = requestFor(sel.nodeId);
     if (field === 'wantText') r.text = el.value;
@@ -2076,6 +2458,12 @@ function mockMain(msg: UiToMain) {
   } else if (msg.type === 'pick-start') {
     reply({ type: 'pick-selection', nodes: [] });
     setTimeout(() => receive({ type: 'pick-selection', nodes: PREVIEW_PICKED }), 900);
+  } else if (msg.type === 'save-passport' && state.selection.kind === 'component' && state.selection.passport) {
+    reply({
+      type: 'selection',
+      selection: { ...state.selection, passport: review(state.selection.passport, msg.decisions, String(Date.now())) },
+    });
+    reply({ type: 'passport-result', nodeId: msg.nodeId });
   } else if (msg.type === 'save-request') {
     previewRequest = msg.record;
     try {

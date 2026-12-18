@@ -74,6 +74,7 @@ export function openPlugin(w: World, fileKey = 'DsLoopMockFileKey00000000') {
   });
   const figma = {
     showUI: () => undefined,
+    base64Encode: (bytes: Uint8Array) => Buffer.from(bytes).toString('base64'),
     ui,
     root: w.root,
     fileKey,

@@ -1,11 +1,41 @@
 # Plan — `[ds-loop v1 · plan]` (and the old `· draft`)
 
-Rebuild the designer's component as `<sourceName> · v2` next to it, write
+Rebuild the designer's component under the exact output name in the prompt, write
 `draft` + `mapping` + `states` on it, and put a plan board beside it. Data shapes:
 CONTRACT §3 (`draft`, `mapping`, `board`), §3a (`states`) and §4a (`request`).
 
 **Prompt says `The designer's component: none — a new <type> from the base`**
 → the same steps with the changes in [New from the base](#new-from-the-base-no-source).
+
+## Rebuild modes and identity
+
+For an existing source, read the product component line before gathering.
+Check the exact module, public export and real consumers at the selected
+ref. Use the product symbol as `--type`, `draft.type`, and the target in
+the mapping and board. A catalog guess on the source can be stale. Treat
+base primitives and local lookalikes as references only. If the passport,
+code and requested symbol disagree, or there are multiple plausible
+implementations, stop before writing and explain the choices. A verified
+target that no longer exists needs a fresh audit.
+
+- **Create a draft** preserves the source layout and unaffected layers.
+  Work on a separate result named `<sourceName> · Draft`. Retain existing
+  property bindings and overrides where possible.
+- **Rebuild from scratch** constructs the internals from the verified API
+  and primitives in a separate `<sourceName> · Rebuild`. Never clone the
+  source for this mode. Leave the other mode's result and board alone.
+- **Update existing** in Figma uses the passport sync workflow. The plan
+  prompt's Result line only describes a later code run. Plan never changes
+  the source or product code.
+
+Use the word “v2” below as shorthand for the separate output. The exact
+prompt name wins. A legacy `· v2` output stays untouched by new modes.
+On the board add a **Before / After** card with original and result
+instances in pairs for each changed visual pattern. Keep content and state
+identical for comparisons. Explain the visible differences in plain English,
+separate behavior changes, list added or removed variants and explicitly
+say when there is no visual change. Link to both nodes. Check the rendered
+pairs before claiming parity.
 
 ## Budget — read first
 
@@ -205,12 +235,10 @@ One read-only call (prelude first) returns:
 - `H.readCompact(source)` — every distinct variant shape comes with it;
 - `H.ctx(source)` — section, siblings, neighbours (for placement);
 - `figma.root` `profile` and the source's `request` (`H.get`);
-- the existing v2: scan the page for a node whose `draft.sourceNodeId` is the
-  source **and whose id is not the source's**, and return its id, size,
-  `draft.boardNodeId`, property keys. A `draft` record on the source itself
-  is a leftover of a broken run: delete that record
-  (`source.setSharedPluginData('ds_loop', 'draft', '')`, and the same for
-  `mapping`; the source's only edit allowed) and build a new v2;
+- find a separate result by exact source ID, output name and product
+  symbol together. Return its ID, size, property keys and linked board ID.
+  Only reuse a board that points back to this result. On duplicates ask
+  which result to refresh. Ignore stray records on the source.
 - each reference: `H.readCompact(ref, { depth: 4 })`;
 - **tokens, when the digest says so** (no token cache yet, or classes "not in
   token cache"): `H.tokens(filter)` with a filter built from those classes'
@@ -425,8 +453,7 @@ stricter. Never a screenshot for placement.
 `mapping` onto the designer's component. Before writing plugin data, check
 `v2.id !== source.id`; equal → stop and say so.
 
-**Update in place** when a separate v2 exists: keep its id, rename to
-`<sourceName> · v2`, append new variants first (a set left without children
+**Refresh a matching result** only. Keep its ID and name, append new variants first (a set left without children
 is deleted), then `H.retire(oldVariants, pick)` (swaps every instance of an
 old variant anywhere in the file to the matching new one; report the count);
 reuse TEXT/BOOLEAN keys by name (`H.addProps` does); keep `createdAt`, set
@@ -538,8 +565,7 @@ in place instead of writing `<Type>V2` next to it. The v2 in Figma is built
 exactly as above and stays the spec; this step adds what callers need to know.
 
 1. **The file** — ours from the digest ("Ours" path). No component of this
-   type in the repo → nothing to update: say so on the board and in the reply;
-   the code run writes a new one as for `a new v2`.
+   type in the repo → stop before edits and request a fresh audit.
 2. **Its API today** — one call, same ref as gather:
 
    ```bash

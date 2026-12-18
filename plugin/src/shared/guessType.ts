@@ -36,7 +36,7 @@ const SYNONYMS: ReadonlyArray<readonly [KnownType, readonly string[]]> = [
   ['Drawer', ['drawer', 'bottom sheet', 'side sheet', 'side panel']],
   ['Toast', ['toast', 'toaster', 'snackbar', 'snack bar', 'sonner', 'notification', 'alert toast', 'toast notification']],
   ['Alert', ['alert', 'banner', 'callout', 'notice', 'inline message', 'message bar']],
-  ['Badge', ['badge', 'tag', 'chip', 'pill']],
+  ['Badge', ['badge', 'chip', 'pill']],
   ['Avatar', ['avatar', 'profile picture', 'userpic', 'user picture']],
   ['Card', ['card']],
   ['Slider', ['slider', 'range slider']],

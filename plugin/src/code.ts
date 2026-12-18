@@ -1,3 +1,14 @@
+import {
+  evidenceLayers,
+  mergeInspection,
+  pastedInspection,
+  readPassport,
+  review,
+  validInspection,
+  validStates,
+  type Inspection,
+  type States,
+} from './shared/passport.ts';
 // Figma main thread: reads the selection, reads/writes shared plugin data.
 // No network and no UI here — the iframe (src/ui) does that; it stores the
 // base-library cache through this thread (figma.clientStorage).
@@ -10,6 +21,7 @@ import {
   readRequestRecord,
   type ProjectProfile,
 } from './shared/contract.ts';
+import { auditedProduct } from './shared/rebuild.ts';
 import { withMarks } from './shared/integrations.ts';
 import {
   findDraft,
@@ -56,8 +68,68 @@ async function owningComponent(
   return undefined;
 }
 
+type Anchor = ComponentSetNode | ComponentNode;
+
+function passportInfo(n: Anchor) {
+  const raw = n.getSharedPluginData(NAMESPACE, Keys.passport);
+  const passport = readPassport(raw);
+  const file = fileInfo().fileKey;
+  if (raw && (!passport || passport.inspection.nodeId !== n.id || passport.inspection.fileKey !== file)) {
+    return {
+      passportError: 'Passport belongs to another component or is invalid. Check the file link and stored data.',
+    };
+  }
+  const incoming = n.getSharedPluginData(NAMESPACE, Keys.inspection);
+  const i = parseStored(incoming) as Inspection;
+  if (
+    incoming &&
+    (!validInspection(i) ||
+      i.fileKey !== file ||
+      i.nodeId !== n.id ||
+      i.basedOn !== (passport?.revision ?? '') ||
+      (!passport && i.mode !== 'audit'))
+  ) {
+    return { passport, invalidInspection: true, passportError: 'Invalid or stale agent result. Request a fresh audit.' };
+  }
+  return { passport, pendingAt: i?.at };
+}
+
+async function savePassport(msg: Extract<UiToMain, { type: 'save-passport' }>) {
+  const n = await figma.getNodeByIdAsync(msg.nodeId);
+  if (
+    !n ||
+    (n.type !== 'COMPONENT' && n.type !== 'COMPONENT_SET') ||
+    n.remote ||
+    lastSelection.kind !== 'component' ||
+    lastSelection.nodeId !== n.id
+  )
+    throw Error('Select the original local component.');
+  const { passport, pendingAt, passportError, invalidInspection } = passportInfo(n);
+  // A validated manual result can replace a rejected inspection, never an invalid passport.
+  const replacingInvalid = invalidInspection && msg.pasted !== undefined;
+  if ((passportError && !replacingInvalid) || (passport?.revision ?? '') !== msg.revision || pendingAt !== msg.importAt)
+    throw Error(passportError || 'Results changed. Refresh before saving.');
+  const revision = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+  if (pendingAt && msg.pasted !== undefined) throw Error('A result is already waiting. Refresh first.');
+  const incoming = msg.pasted !== undefined
+    ? pastedInspection(msg.pasted, fileInfo().fileKey ?? '', n.id, msg.revision)
+    : pendingAt ? parseStored(n.getSharedPluginData(NAMESPACE, Keys.inspection)) as Inspection : undefined;
+  const next = incoming
+    ? mergeInspection(passport, incoming, revision)
+    : review(passport!, msg.decisions, revision);
+  const data = JSON.stringify(next);
+  n.setSharedPluginData(NAMESPACE, Keys.passport, data);
+  if (n.getSharedPluginData(NAMESPACE, Keys.passport) !== data) throw Error('Could not confirm the saved passport.');
+  if (pendingAt || replacingInvalid) n.setSharedPluginData(NAMESPACE, Keys.inspection, '');
+}
+
+// Keep the review anchored while the designer inspects another layer.
+let evidence: {anchor: Anchor; nodeId:string; page:{id:string;name:string}} | undefined;
+let navigating=false;
 async function describeSelection(): Promise<SelectionInfo> {
-  const selection = figma.currentPage.selection;
+  const selected=figma.currentPage.selection;
+  if(evidence && (selected.length!==1 || selected[0]?.id!==evidence.nodeId || evidence.anchor.removed)) evidence=undefined;
+  const selection=evidence ? [evidence.anchor] : selected;
   const page = { id: figma.currentPage.id, name: figma.currentPage.name };
   if (selection.length === 0) return { kind: 'none', page };
 
@@ -87,17 +159,25 @@ async function describeSelection(): Promise<SelectionInfo> {
     return { kind: 'not-component', count: selection.length, page };
   }
 
+  const legacy = parseStored(only.getSharedPluginData(NAMESPACE, Keys.states)) as States;
   const stored = parseStored(only.getSharedPluginData(NAMESPACE, Keys.type));
   const request = readRequestRecord(parseStored(only.getSharedPluginData(NAMESPACE, Keys.request)));
   const draft = readDraftRecord(only.getSharedPluginData(NAMESPACE, Keys.draft));
   const draftSource = draft && draft.sourceNodeId !== '' && draft.sourceNodeId !== only.id ? draft : undefined;
   const sourceNode = draftSource ? await figma.getNodeByIdAsync(draftSource.sourceNodeId) : null;
+  const sourceInfo = sourceNode && (sourceNode.type === 'COMPONENT' || sourceNode.type === 'COMPONENT_SET')
+    ? passportInfo(sourceNode) : undefined;
   const sourceRequest = sourceNode ? readRequestRecord(parseStored(sourceNode.getSharedPluginData(NAMESPACE, Keys.request))) : undefined;
   return {
     kind: 'component',
     nodeId: only.id,
+    ...passportInfo(only),
+    remote: !!only.remote,
+    legacyStates: validStates(legacy) ? legacy : undefined,
     name: only.name,
-    pageName: figma.currentPage.name,
+    evidenceNode:evidence?.nodeId,
+    pageName: evidence?.page.name ?? figma.currentPage.name,
+    pageId: evidence?.page.id ?? figma.currentPage.id,
     shape: only.type === 'COMPONENT_SET' ? 'set' : 'single',
     variantCount: only.type === 'COMPONENT_SET' ? only.children.length : 1,
     properties: propertiesOf(only),
@@ -105,7 +185,11 @@ async function describeSelection(): Promise<SelectionInfo> {
     request,
     // A component built new from the base (sourceNodeId "") is the designer's own from now on.
     // A v2 record on the component itself (sourceNodeId = its own id) is not a v2: findDraft reports "same".
-    draftOf: draftSource ? { nodeId: draftSource.sourceNodeId, name: draftSource.sourceName || 'the component', request: sourceRequest } : undefined,
+    draftOf: draftSource
+      ? { product: auditedProduct(sourceInfo?.passport),
+          unavailable: !sourceInfo || !!sourceInfo.passportError || !!sourceInfo.pendingAt,
+          nodeId: draftSource.sourceNodeId, name: draftSource.sourceName || 'the component', request: sourceRequest }
+      : undefined,
   };
 }
 
@@ -198,7 +282,16 @@ async function sendDraft(selection: SelectionInfo) {
   const lookup = findDraft(sourceNodeId, drafts, await boardCandidates(drafts));
   const layout = lookup.kind === 'found' ? await layoutOf(lookup.nodeId) : [];
   const v2Summary = lookup.kind === 'found' ? await summaryOf(lookup.nodeId) : undefined;
-  post({ type: 'draft', sourceNodeId, lookup, layout, v2Summary });
+  const legacy = lookup.kind === 'found' ? await figma.getNodeByIdAsync(lookup.nodeId) : undefined;
+  const states = parseStored(legacy?.getSharedPluginData(NAMESPACE, Keys.states) ?? '') as States;
+  post({
+    type: 'draft',
+    sourceNodeId,
+    lookup,
+    layout,
+    v2Summary,
+    legacyStates: validStates(states) ? states : undefined,
+  });
 }
 
 /** Shape, variant count and properties of the v2, as for the designer's component. */
@@ -290,6 +383,7 @@ function fileInfo(): FileInfo {
 let selectionSeq = 0;
 let lastSelection: SelectionInfo = { kind: 'none' };
 async function sendSelection() {
+  if (navigating) return;
   if (picking !== undefined) {
     sendPicked();
     return;
@@ -345,8 +439,19 @@ async function showNode(node: SceneNode) {
   figma.viewport.scrollAndZoomIntoView([node]);
 }
 
+let comparisonSeq = 0;
 figma.ui.onmessage = async (msg: UiToMain) => {
   switch (msg.type) {
+    case 'save-passport': {
+      try {
+        await savePassport(msg);
+        await sendSelection();
+        post({ type: 'passport-result', nodeId: msg.nodeId });
+      } catch (err) {
+        post({ type: 'passport-result', nodeId: msg.nodeId, error: String(err) });
+      }
+      return;
+    }
     case 'ready': {
       const selection = await describeSelection();
       lastSelection = selection;
@@ -375,10 +480,76 @@ figma.ui.onmessage = async (msg: UiToMain) => {
       }
       return;
     }
+    case 'compare': {
+      const seq = ++comparisonSeq;
+      const sel = lastSelection;
+      if (sel.kind !== 'component' || (sel.draftOf?.nodeId ?? sel.nodeId) !== msg.source) return;
+      const [a,b] = await Promise.all([figma.getNodeByIdAsync(msg.source),figma.getNodeByIdAsync(msg.draft)]);
+      const component = (n: BaseNode | null): n is Anchor => n?.type === 'COMPONENT_SET' || n?.type === 'COMPONENT';
+      if (!component(a) || !component(b) || a === b ||
+          readDraftRecord(b.getSharedPluginData(NAMESPACE, Keys.draft))?.sourceNodeId !== a.id) {
+        figma.notify('Select the original again to refresh the comparison.');
+        return;
+      }
+      const variants = (node: Anchor) => new Map<string, SceneNode>(node.type === 'COMPONENT_SET'
+        ? node.children.filter(n=>n.type === 'COMPONENT').map(n=>[n.name,n])
+        : [['Single component',node]]);
+      const left = variants(a), right = variants(b);
+      const names = [...new Set([...left.keys(), ...right.keys()])];
+      const index = names[msg.index] === undefined ? 0 : msg.index;
+      const name = names[index] ?? '';
+      const preview = async (node?: SceneNode) => {
+        if (!node) return;
+        const info = { id: node.id, size: Math.round(node.width) + ' × ' + Math.round(node.height) };
+        try {
+          const scale = Math.min(2, 640 / Math.max(node.width,node.height,1));
+          const bytes = await node.exportAsync({format:'PNG', constraint:{type:'SCALE',value:scale}});
+          return {...info, png:figma.base64Encode(bytes)};
+        } catch { return info; }
+      };
+      const [before,after] = await Promise.all([preview(left.get(name)),preview(right.get(name))]);
+      if (seq !== comparisonSeq) return;
+      post({type:'comparison',source:a.id,draft:b.id,names,index,before,after});
+      return;
+    }
     case 'refresh':
       await sendSelection();
       return;
+    case 'focus-evidence': {
+      if (navigating || lastSelection.kind!=='component' || lastSelection.nodeId!==msg.anchor) return;
+      const source=lastSelection;
+      const row=source.passport?.inspection.rows.find(r=>r.id===msg.finding);
+      if(!row || !evidenceLayers(row).some(l=>l.nodeId===msg.nodeId && (!l.fileKey || l.fileKey===fileInfo().fileKey))) return;
+      const anchor=await figma.getNodeByIdAsync(msg.anchor);
+      const target=await figma.getNodeByIdAsync(msg.nodeId);
+      if(!anchor || (anchor.type!=='COMPONENT_SET' && anchor.type!=='COMPONENT') ||
+        !target || target.type==='DOCUMENT' || target.type==='PAGE' || ('remote' in target && target.remote)) {
+        figma.notify('Layer unavailable. Run the audit again to update this link.');
+        return;
+      }
+      if(!row.layers && msg.nodeId!==row.scope){
+        let parent:BaseNode|null=target;
+        const targets=source.passport!.inspection.targets.map(t=>t.nodeId);
+        while(parent && !targets.includes(parent.id)) parent=parent.parent;
+        if(!parent) { figma.notify('Could not verify this layer. Run the audit again.'); return; }
+      }
+      navigating=true;
+      selectionSeq++;
+      try {
+        evidence={anchor,nodeId:target.id,page:{id:source.pageId ?? figma.currentPage.id,name:source.pageName}};
+        await showNode(target);
+        if(figma.currentPage.selection[0]?.id!==target.id) throw Error();
+      } catch {
+        evidence=undefined;
+        figma.notify('Figma could not select this layer.');
+      } finally {
+        navigating=false;
+        await sendSelection();
+      }
+      return;
+    }
     case 'show-node': {
+      evidence=undefined;
       const node = await figma.getNodeByIdAsync(msg.nodeId);
       if (node === null || node.type === 'PAGE' || node.type === 'DOCUMENT') {
         figma.notify('That layer is gone — it may have been deleted.');

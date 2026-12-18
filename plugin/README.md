@@ -1,6 +1,6 @@
 # DS Loop — Figma plugin
 
-Select your component, say in words what you want, point at references on the
+For **Rebuild**, select your component, say in words what you want, point at references on the
 canvas, and copy a **plan prompt** for your agent. The agent rebuilds the
 component next to yours as `<name> · v2` and puts a **plan board** beside it;
 the plugin notices both and takes you to them. Then **Copy code prompt** hands
@@ -21,6 +21,47 @@ props). Data formats: [`../CONTRACT.md`](../CONTRACT.md).
 The built files are already in `dist/`, so nothing needs to run first. After a
 code change, rebuild (below) and run the plugin again.
 
+## Component passport
+
+1. Select one local main component or set in the DS. A variant resolves to
+   its parent set. Choose **Passport**. No base profile or v2 is required.
+   If Figma cannot supply the file key, paste the file link.
+2. In **Audit context**, paste task and reference links (including other
+   Figma files), code paths and notes. Anyone with file access can read this
+   data. Use **Copy audit prompt** in your agent in the product repo.
+   The agent needs access to that repo and the official Figma MCP. Task
+   links require a corresponding integration or a pasted task description.
+3. **Import results** saves the inspection on the anchor. Return to
+   this same anchor for the group of related components. Each has an overview
+   and a table of states, content and keyboard evidence. Missing Storybook
+   checks show a dash. Filter the review with **Changes**, **To check**
+   or **Matched**. Expand a finding to compare the two values. **View
+   evidence** reveals the source. You can add notes on matched and unchecked items.
+4. Click **Review changes** with the remaining count to open a difference.
+   Select **Include in sync**, **Keep** (explain why), **Skip** or leave a
+   difference for later. Click a selected action again to clear it. Choose an architecture where requested.
+   Review the selected changes together. **Save decisions** records these choices without changing the design.
+5. **Copy sync prompt** includes only selected edits. The agent checks the
+   revision, git commit, target fingerprints and dependencies before editing.
+   It checks local instances, updates the selected nodes and checks the
+   resulting design. The agent cannot guarantee remote consumer coverage.
+   Import the new results and choose **View results** to see what was fixed.
+   Library publication remains manual.
+6. **Copy follow-up prompt** targets missing checks. **Copy audit prompt** copies a
+   fresh audit prompt. **Prepare sync** requests safe proposals for differences
+   with no edits. The **Rebuild** tab attaches the review and saved
+   decisions to the draft plan alongside **What I want**. Re-auditing resets
+   apply selections. **Copy Linear report** puts Markdown on your clipboard.
+   No issue is posted. History retains the ten latest checks.
+7. If results are stale, reselect the original and refresh. Never import from
+   a copied component. Use **Copy new audit prompt** for stale results and
+   **Copy JSON request** for a plain-text reply.
+   Passport edits are regular Figma edits, subject to permissions and size
+   limits. Keep refs short and use links for images.
+
+The shared format and example are in [CONTRACT §6](../CONTRACT.md#6-component-passport).
+See [agent workflow](../skill/passport.md) and [guard](../skill/passport-figma.js).
+
 ## Run the whole loop (component → plan prompt → v2 + plan)
 
 1. Figma desktop → **Plugins → Development → Import plugin from manifest…** →
@@ -30,7 +71,7 @@ code change, rebuild (below) and run the plugin again.
 2. Open your design-system file (any file with a component set works).
 3. Run **Plugins → Development → DS Loop**. In a new file it first asks what
    the product is built on (the base library and the components folder).
-4. Select a component set. Confirm its type if asked. If the agent already
+4. Select a component set and choose Rebuild. Confirm its type if asked. If the agent already
    built a v2, the **&lt;Name&gt; · v2 is ready** card shows at once.
 5. Under **What I want**, write in plain words what should change and what
    should stay.
@@ -54,8 +95,8 @@ code change, rebuild (below) and run the plugin again.
     line under a row is the agent's note.
 11. Want changes? Edit **What I want** and **Copy plan prompt** again — the
     agent updates the same v2.
-12. Happy with the v2? On the **&lt;Name&gt; · v2 is ready** card, click **Copy
-    code prompt** (under the table). The prompt carries the links to your
+12. Click **Compare changes** to inspect the result. When ready, click
+    **Copy code prompt** in the footer. The prompt carries the links to your
     component, the v2 and the board, the table, your latest **What I want**
     and references, and **layout rules** read from the v2's auto layout
     (direction, hug / fill / fixed, wrap, gap, padding, text resizing — one
@@ -140,7 +181,7 @@ the agent finishing.
   v2's shape + properties line (read from the node, so a stale prompt is easy
   to spot), `profile.base` with the packages and their range, and asks the
   agent to ask for the branch / worktree before writing (never main).
-- **Copy code prompt** is on the v2 card; off with a reason when there is no
+- **Copy code prompt** appears after comparison or on the selected result; off with a reason when there is no
   v2 ("Run the plan prompt first"), no table yet, or no file link. It also
   saves `request`.
 - Layout rules: on every v2 lookup the main thread (`layoutOf` in `code.ts`)
@@ -168,3 +209,33 @@ the agent finishing.
   Radix) on a shadcn base show only the shadcn file.
 - Result: a `BaseSpec` (`src/shared/baseSpec.ts`) — the plan prompt takes its
   starting-point sources from it (`promptSources`).
+
+### Offline passport smoke test
+
+After building, run `node plugin/scripts/passport-flow.mjs` from the repo
+root with Node 24, Playwright and Chromium. It connects the two real bundles
+through the Figma test harness and supplies synthetic agent results. Optional
+environment variables are `DS_LOOP_PLAYWRIGHT` (module entry path),
+`DS_LOOP_BROWSER` (Chromium executable) and `DS_LOOP_SHOTS` (output folder).
+This covers import, decisions, sync prompt, verification, report and
+navigation. It does not exercise a live agent or mutate a Figma file.
+
+### Import a chat response
+
+After copying a prompt, use **Passport → Paste agent result** for an agent reply. Paste one complete
+inspection JSON object or a reply with one fenced JSON block. Click **Import
+results**. For plain text, **Copy JSON request** asks the same agent to convert
+its findings. Replace the reply with the resulting JSON and import again.
+Only the current component and revision are accepted. A pending result from
+Figma takes precedence.
+
+### Inspect a finding on the canvas
+
+Open **View evidence** to select and zoom to the first linked layer in
+the current file. Select a different layer by name, or use **Back to**
+to return to the reviewed component. The review stays open. Links to
+other files open separately. Code-only findings show source references.
+Older reports can use local IDs at the start of a citation if the layer
+belongs to a reviewed component. Run another audit for named links and
+designer-facing descriptions. The exact source values remain in evidence
+and agent prompts.
