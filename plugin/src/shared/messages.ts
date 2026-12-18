@@ -1,3 +1,4 @@
+import type { Passport, Decision, States } from './passport.ts';
 import type { ComponentTypeRecord, Integrations, ProjectProfile, RequestRecord } from './contract.ts';
 import type { DraftLookup } from './draft.ts';
 import type { PropertySummary, V2Summary } from './prompt.ts';
@@ -26,9 +27,15 @@ export type SelectionInfo =
       readonly nodeId: string;
       readonly name: string;
       readonly pageName: string;
+      readonly pageId?: string;
       /** "set" = component set; "single" = component outside a set. */
       readonly shape: 'set' | 'single';
       readonly variantCount: number;
+      readonly passport?: Passport;
+      readonly pendingAt?: string;
+      readonly passportError?: string;
+      readonly legacyStates?: States;
+      readonly remote?: boolean;
       /** Component properties, for the plan prompt. */
       readonly properties: readonly PropertySummary[];
       /** Type already confirmed on this component, if any. */
@@ -64,6 +71,7 @@ export interface FileInfo {
 }
 
 export type MainToUi =
+  | { type: 'passport-result'; nodeId: string; error?: string }
   | {
       readonly type: 'init';
       readonly profile: ProjectProfile | undefined;
@@ -75,6 +83,7 @@ export type MainToUi =
   /** The v2 draft of the selected component (CONTRACT §3), sent after each selection or refresh. */
   | {
       readonly type: 'draft';
+      readonly legacyStates?: States;
       readonly sourceNodeId: string;
       readonly lookup: DraftLookup;
       /** Layout rules read from the v2's auto layout (layout.ts), for the code prompt; [] when none or no v2. */
@@ -95,6 +104,7 @@ export type MainToUi =
   | { readonly type: 'cache-value'; readonly id: number; readonly value: unknown };
 
 export type UiToMain =
+  | { type: 'save-passport'; nodeId: string; revision: string; importAt?: string; decisions: Decision[] }
   | { readonly type: 'ready' }
   /** The plugin window got focus again: re-read the selection and the draft. */
   | { readonly type: 'refresh' }

@@ -4,6 +4,9 @@ export const NAMESPACE = 'ds_loop';
 
 export const Keys = {
   profile: 'profile',
+  passport: 'passport',
+  inspection: 'inspection',
+  states: 'states',
   type: 'type',
   draft: 'draft',
   mapping: 'mapping',

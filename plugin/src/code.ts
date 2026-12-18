@@ -1,3 +1,12 @@
+import {
+  mergeInspection,
+  readPassport,
+  review,
+  validInspection,
+  validStates,
+  type Inspection,
+  type States,
+} from './shared/passport.ts';
 // Figma main thread: reads the selection, reads/writes shared plugin data.
 // No network and no UI here — the iframe (src/ui) does that; it stores the
 // base-library cache through this thread (figma.clientStorage).
@@ -56,6 +65,55 @@ async function owningComponent(
   return undefined;
 }
 
+type Anchor = ComponentSetNode | ComponentNode;
+
+function passportInfo(n: Anchor) {
+  const raw = n.getSharedPluginData(NAMESPACE, Keys.passport);
+  const passport = readPassport(raw);
+  const file = fileInfo().fileKey;
+  if (raw && (!passport || passport.inspection.nodeId !== n.id || passport.inspection.fileKey !== file)) {
+    return {
+      passportError: 'Passport belongs to another component or is invalid. Check the file link and stored data.',
+    };
+  }
+  const incoming = n.getSharedPluginData(NAMESPACE, Keys.inspection);
+  const i = parseStored(incoming) as Inspection;
+  if (
+    incoming &&
+    (!validInspection(i) ||
+      i.fileKey !== file ||
+      i.nodeId !== n.id ||
+      i.basedOn !== (passport?.revision ?? '') ||
+      (!passport && i.mode !== 'audit'))
+  ) {
+    return { passport, passportError: 'Invalid or stale agent result. Ask the agent to refresh the inspection.' };
+  }
+  return { passport, pendingAt: i?.at };
+}
+
+async function savePassport(msg: Extract<UiToMain, { type: 'save-passport' }>) {
+  const n = await figma.getNodeByIdAsync(msg.nodeId);
+  if (
+    !n ||
+    (n.type !== 'COMPONENT' && n.type !== 'COMPONENT_SET') ||
+    n.remote ||
+    lastSelection.kind !== 'component' ||
+    lastSelection.nodeId !== n.id
+  )
+    throw Error('Select the original local component.');
+  const { passport, pendingAt, passportError } = passportInfo(n);
+  if (passportError || (passport?.revision ?? '') !== msg.revision || pendingAt !== msg.importAt)
+    throw Error(passportError || 'Results changed. Refresh before saving.');
+  const revision = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+  const next = pendingAt
+    ? mergeInspection(passport, parseStored(n.getSharedPluginData(NAMESPACE, Keys.inspection)) as Inspection, revision)
+    : review(passport!, msg.decisions, revision);
+  const data = JSON.stringify(next);
+  n.setSharedPluginData(NAMESPACE, Keys.passport, data);
+  if (n.getSharedPluginData(NAMESPACE, Keys.passport) !== data) throw Error('Could not confirm the saved passport.');
+  if (pendingAt) n.setSharedPluginData(NAMESPACE, Keys.inspection, '');
+}
+
 async function describeSelection(): Promise<SelectionInfo> {
   const selection = figma.currentPage.selection;
   const page = { id: figma.currentPage.id, name: figma.currentPage.name };
@@ -87,6 +145,7 @@ async function describeSelection(): Promise<SelectionInfo> {
     return { kind: 'not-component', count: selection.length, page };
   }
 
+  const legacy = parseStored(only.getSharedPluginData(NAMESPACE, Keys.states)) as States;
   const stored = parseStored(only.getSharedPluginData(NAMESPACE, Keys.type));
   const request = readRequestRecord(parseStored(only.getSharedPluginData(NAMESPACE, Keys.request)));
   const draft = readDraftRecord(only.getSharedPluginData(NAMESPACE, Keys.draft));
@@ -96,8 +155,12 @@ async function describeSelection(): Promise<SelectionInfo> {
   return {
     kind: 'component',
     nodeId: only.id,
+    ...passportInfo(only),
+    remote: !!only.remote,
+    legacyStates: validStates(legacy) ? legacy : undefined,
     name: only.name,
     pageName: figma.currentPage.name,
+    pageId: figma.currentPage.id,
     shape: only.type === 'COMPONENT_SET' ? 'set' : 'single',
     variantCount: only.type === 'COMPONENT_SET' ? only.children.length : 1,
     properties: propertiesOf(only),
@@ -105,7 +168,9 @@ async function describeSelection(): Promise<SelectionInfo> {
     request,
     // A component built new from the base (sourceNodeId "") is the designer's own from now on.
     // A v2 record on the component itself (sourceNodeId = its own id) is not a v2: findDraft reports "same".
-    draftOf: draftSource ? { nodeId: draftSource.sourceNodeId, name: draftSource.sourceName || 'the component', request: sourceRequest } : undefined,
+    draftOf: draftSource
+      ? { nodeId: draftSource.sourceNodeId, name: draftSource.sourceName || 'the component', request: sourceRequest }
+      : undefined,
   };
 }
 
@@ -198,7 +263,16 @@ async function sendDraft(selection: SelectionInfo) {
   const lookup = findDraft(sourceNodeId, drafts, await boardCandidates(drafts));
   const layout = lookup.kind === 'found' ? await layoutOf(lookup.nodeId) : [];
   const v2Summary = lookup.kind === 'found' ? await summaryOf(lookup.nodeId) : undefined;
-  post({ type: 'draft', sourceNodeId, lookup, layout, v2Summary });
+  const legacy = lookup.kind === 'found' ? await figma.getNodeByIdAsync(lookup.nodeId) : undefined;
+  const states = parseStored(legacy?.getSharedPluginData(NAMESPACE, Keys.states) ?? '') as States;
+  post({
+    type: 'draft',
+    sourceNodeId,
+    lookup,
+    layout,
+    v2Summary,
+    legacyStates: validStates(states) ? states : undefined,
+  });
 }
 
 /** Shape, variant count and properties of the v2, as for the designer's component. */
@@ -347,6 +421,16 @@ async function showNode(node: SceneNode) {
 
 figma.ui.onmessage = async (msg: UiToMain) => {
   switch (msg.type) {
+    case 'save-passport': {
+      try {
+        await savePassport(msg);
+        await sendSelection();
+        post({ type: 'passport-result', nodeId: msg.nodeId });
+      } catch (err) {
+        post({ type: 'passport-result', nodeId: msg.nodeId, error: String(err) });
+      }
+      return;
+    }
     case 'ready': {
       const selection = await describeSelection();
       lastSelection = selection;

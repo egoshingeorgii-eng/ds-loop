@@ -14,6 +14,8 @@ namespace: "ds_loop"
 
 | Key        | Lives on                                    | Written by                    | Read by        |
 | ---------- | ------------------------------------------- | ----------------------------- | -------------- |
+| `passport` | local component or set (§6) | plugin | both |
+| `inspection` | same component or set (§6) | agent, cleared on import | both |
 | `profile`  | `figma.root` (the file)                      | plugin (first run); agent may correct | both |
 | `type`     | the designer's component set (or component) | plugin                        | both           |
 | `request`  | the designer's component set (or component) | plugin                        | agent (via prompt; may read) |
@@ -646,3 +648,72 @@ Default variant "Side=Bottom, Align=Center" (2 of 4 other variants differ — be
 - Arrow: absolute — outside the auto layout, placed by hand
 - Only in "Side=Left, Align=Center", "Side=Right, Align=Center": Root: horizontal, hug width, hug height, vertically centered
 ```
+
+## 6. Component passport
+
+Independent of §3. Select a local main component or set as the anchor. The
+plugin reads its optional §3a `states` directly, including legacy boolean
+values. A passport can include related components with their own state tables.
+The existing v2 keys are never migrated or overwritten.
+
+| Key on anchor, namespace ds_loop | Writer | Value |
+| --- | --- | --- |
+| `inspection` | agent | One complete result, cleared by plugin after successful import |
+| `passport` | plugin | `{v:1, revision, inspection, decisions, history}` |
+
+An **inspection** looks like this (synthetic, replace every example value).
+
+```json
+{
+  "v":1, "fileKey":"DsLoopExample", "nodeId":"3:10", "basedOn":"",
+  "mode":"audit", "at":"2026-12-18T12:00:00Z", "commit":"abcdef1",
+  "context":"Also compare the product wrapper",
+  "targets":[{
+    "id":"tag", "name":"Tag", "nodeId":"3:10", "parentId":"3:1",
+    "fingerprint":"c24d50a", "code":"ui/Tag.tsx#Tag",
+    "connect":"unchecked", "storybook":"ui/Tag.stories.tsx",
+    "states":{"v":1,"codeFrom":"repo:ui/Tag.tsx","rows":[
+      {"id":"s1","state":"hover","kind":"state","source":"repo",
+       "ref":"Tag.tsx hover:bg-muted","figma":{"status":"ok","property":"State","value":"Hover"},
+       "code":{"status":"ok","ref":"hover:bg-muted"}}
+    ],"questions":[]}
+  }],
+  "rows":[{
+    "id":"tag.size","target":"tag","area":"Properties","kind":"prop",
+    "title":"Size property","figma":"Size","code":"size","ref":"3:10 Size / Tag.tsx#TagProps",
+    "status":"difference","edit":"update","proposal":"Rename Size to size"
+  }],
+  "checks":[]
+}
+```
+
+- `basedOn` is the exact saved revision, empty only for a first audit. Modes
+  are `audit`, `sync`, `verify`. `at` ISO UTC, `commit` git SHA, `context` copied
+  verbatim from prompt. `checks` is a list of observations with evidence,
+  required nonempty after sync or verify. Use ordinary text throughout.
+- Anchor first. All targets in this file. Each has a unique stable ID, real
+  parent, source path with export, Storybook and Code Connect evidence or
+  explicit uncertainty. Use PassportGuard.fingerprint for existing targets.
+  For proposed targets use empty nodeId and fingerprint and a create row.
+  For each target embed §3a states, including questions and original refs.
+- Every target needs rows. Use stable, unique semantic IDs (letters, digits,
+  dots, underscores, hyphens). Area is one of Anatomy, Properties, Variants,
+  States, Tokens, Accessibility, Usage, Documentation, Code Connect. Kind
+  is prop, internal, css, data, composition, figma or other. Status is
+  match, difference or unchecked. Title, Figma and code values and ref are
+  mandatory. Include specific evidence from each side. Unknown values use
+  unchecked. Missing checks are never inferred from other rows.
+- Only actionable differences have `edit` and a precise `proposal`.
+  `update` edits an existing component. `create` creates the proposed target
+  under its parent. `docs` updates a documentation frame identified by
+  `scope` (node ID) and `scopeFingerprint`, or creates new documentation
+  under parentId if omitted. Optional `options` are two or more concrete
+  alternatives. Optional `requires` lists prerequisite edit IDs.
+- Decisions are `{id,choice,option,reason}`. Choice is apply, keep (reason
+  required), skip or note (for matched or unchecked findings). An empty option means none. Each save advances the
+  revision. The plugin retains keep/skip only while the subject and finding
+  remain equivalent. Apply never carries forward. The last ten imports
+  record time, commit, mode, added/changed/resolved/removed titles and
+  previous decisions along with value and state coverage changes. Only difference → match is a confirmed resolution.
+  The current inspection holds the latest evidence. Avoid secrets, raw
+  source, personal data and image bytes. Keep shared data compact.

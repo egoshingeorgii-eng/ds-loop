@@ -1,3 +1,5 @@
+import { editorFor, renderPassport, type Editor } from './passport.ts';
+import { passportPrompt, report, review } from '../shared/passport.ts';
 // Plugin UI (iframe). Plain DOM, no framework: "setup" (what the product is
 // built on), "home" (selection → type → "What I want" + references → Copy plan
 // prompt; the v2 and its plan board once the agent built them, or New
@@ -84,7 +86,13 @@ interface State {
   file: FileInfo;
   /** The draft lookup for one source component (main thread sends it after each selection). */
   draft:
-    | { readonly sourceNodeId: string; readonly lookup: DraftLookup; readonly layout: readonly string[]; readonly v2Summary: V2Summary | undefined }
+    | {
+        readonly sourceNodeId: string;
+        readonly lookup: DraftLookup;
+        readonly layout: readonly string[];
+        readonly v2Summary: V2Summary | undefined;
+        readonly legacyStates?: ComponentSel['legacyStates'];
+      }
     | undefined;
   /** Last "Copy … prompt": which one, the text, and whether copying worked. */
   copied: { readonly kind: PromptKind; readonly forNode: string; readonly text: string; readonly ok: boolean } | undefined;
@@ -146,8 +154,29 @@ function send(msg: UiToMain) {
   else mockMain(msg);
 }
 
+type Route = 'Passport' | 'Rebuild' | 'Create';
+let route: Route = 'Passport';
+const editors = new Map<string, Editor>();
+function editor(sel: ComponentSel) {
+  let draft = editors.get(sel.nodeId);
+  if (!draft || draft.revision !== (sel.passport?.revision ?? '')) {
+    draft = editorFor(sel.passport);
+    editors.set(sel.nodeId, draft);
+  }
+  return draft;
+}
+
 function receive(msg: MainToUi) {
   switch (msg.type) {
+    case 'passport-result': {
+      const draft = editors.get(msg.nodeId);
+      if (draft) {
+        draft.busy = false;
+        draft.message = msg.error ?? 'Passport saved';
+        draft.output = undefined;
+      }
+      break;
+    }
     case 'init':
       state.ready = true;
       state.profile = msg.profile;
@@ -159,6 +188,7 @@ function receive(msg: MainToUi) {
       break;
     case 'selection':
       if (!sameSubject(state.selection, msg.selection)) {
+        if (msg.selection.kind === 'component' && !state.picking && route !== 'Rebuild') route = 'Passport';
         flushSave();
         state.editingType = false;
         state.copied = undefined;
@@ -189,10 +219,17 @@ function receive(msg: MainToUi) {
       ) {
         state.copied = undefined;
       }
-      state.draft = { sourceNodeId: msg.sourceNodeId, lookup: msg.lookup, layout: msg.layout, v2Summary: msg.v2Summary };
+      state.draft = {
+        sourceNodeId: msg.sourceNodeId,
+        lookup: msg.lookup,
+        layout: msg.layout,
+        v2Summary: msg.v2Summary,
+        legacyStates: msg.legacyStates,
+      };
       break;
     case 'file':
       state.file = msg.file;
+      send({ type: 'refresh' });
       state.fileLinkError = '';
       break;
     case 'profile-saved':
@@ -331,6 +368,7 @@ const fetchText: FetchText = async (url) => {
 /** The confirmed type the Base panel is about, if any. */
 function confirmedType(): string | undefined {
   const sel = state.selection;
+  if (route === 'Create') return state.newType;
   if (sel.kind === 'component') return state.editingType ? undefined : sel.stored?.type;
   return state.newType;
 }
@@ -417,8 +455,13 @@ function render() {
   }
   // The screen scrolls, not the page (styles.css #app).
   const scroll = app.querySelector('.screen')?.scrollTop ?? 0;
-  const open = new Set([...app.querySelectorAll<HTMLDetailsElement>('details[data-key][open]')].map((d) => d.dataset.key));
-  if (state.view === 'home') ensureBase();
+  const open = new Set(
+    [...app.querySelectorAll<HTMLDetailsElement>('details[data-key][open]')].map((d) => d.dataset.key)
+  );
+  const sel = state.selection;
+  const tabs = sel.kind === 'component' && !state.picking;
+  const passport = tabs && route === 'Passport';
+  if (!passport && state.view === 'home') ensureBase();
   // Re-renders come while the designer types (window focus → refresh → reply):
   // keep the focused field and its caret.
   const active = document.activeElement;
@@ -436,7 +479,32 @@ function render() {
     active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement
       ? [active.selectionStart, active.selectionEnd] as const
       : undefined;
-  const html = state.view === 'setup' ? renderSetup() : renderHome();
+  const nav = tabs
+    ? '<div class="ps-nav">' +
+      ['Passport', 'Rebuild', 'Create']
+        .map(
+          (r) =>
+            '<button data-action="route" data-route="' + r + '" aria-pressed="' + (route === r) + '">' + r + '</button>'
+        )
+        .join('') +
+      '</div>'
+    : '';
+  let body: string;
+  if (passport && sel.kind === 'component') {
+    const legacy = state.draft?.sourceNodeId === sel.nodeId ? state.draft.legacyStates : undefined;
+    body = renderPassport(sel, editor(sel), state.file.fileKey ? '' : renderPromptBox(sel), legacy);
+  } else if (state.view === 'setup') {
+    const hint =
+      !tabs && !state.profile
+        ? '<p class="ps-start">Select a component to audit it without setting up a library.</p>'
+        : '';
+    body = hint + renderSetup();
+  } else if (tabs && route === 'Create' && sel.kind === 'component') {
+    body = renderBaseStrip() + renderNothingSelected(createPlace(sel));
+  } else {
+    body = renderHome();
+  }
+  const html = nav + body;
   // The first click into the plugin focuses the window → refresh → the main
   // thread replies with what the UI already shows. Replacing the DOM then,
   // between mousedown and mouseup, swallows the click ("Add" needed two).
@@ -1240,13 +1308,16 @@ function placeOf(sel: PlaceSel): { pageId: string; pageName: string; container: 
 
 function renderNothingSelected(sel: PlaceSel): string {
   const lead =
-    sel.kind === 'not-component'
-      ? `<div><div class="label">This isn’t a component</div><div class="caption">Select one component set to rebuild it — or a section or an empty frame to put a new one in.</div></div>`
-      : sel.kind === 'place'
-        ? `<div><div class="label">New component goes in “${esc(sel.name)}”</div><div class="caption">Pick its type below. Or select a component set to rebuild it.</div></div>`
-        : `<div><div class="label">Select a component set on the canvas</div><div class="caption">To rebuild it. Or start a new one below — it goes on this page, or in a section you select.</div></div>`;
+    state.selection.kind === 'component'
+      ? '<div>New component on this page · ' + esc(state.selection.pageName) + '</div>'
+      : sel.kind === 'not-component'
+        ? `<div><div class="label">This isn’t a component</div><div class="caption">Select one component set to rebuild it — or a section or an empty frame to put a new one in.</div></div>`
+        : sel.kind === 'place'
+          ? `<div><div class="label">New component goes in “${esc(sel.name)}”</div><div class="caption">Pick its type below. Or select a component set to rebuild it.</div></div>`
+          : `<div><div class="label">Select a component set on the canvas</div><div class="caption">To audit or rebuild it. Or start a new one below — it goes on this page, or in a section you select.</div></div>`;
 
-  const selectedHidden = state.newType !== undefined && COMPONENT_TYPES.indexOf(state.newType as KnownType) >= COMMON_TILES;
+  const selectedHidden =
+    state.newType !== undefined && COMPONENT_TYPES.indexOf(state.newType as KnownType) >= COMMON_TILES;
   const all = state.showAllTypes || selectedHidden;
   const shown = all ? COMPONENT_TYPES : COMPONENT_TYPES.slice(0, COMMON_TILES);
   const tiles = shown.map(
@@ -1385,8 +1456,12 @@ function copyPrompt() {
   copyAndShow('plan', sel.nodeId, text);
 }
 
+function createPlace(sel: ComponentSel): PlaceSel {
+  return { kind: 'none', page: { id: sel.pageId ?? '0:1', name: sel.pageName } };
+}
 function copyNewPrompt() {
-  const sel = state.selection;
+  const sel =
+    route === 'Create' && state.selection.kind === 'component' ? createPlace(state.selection) : state.selection;
   if (sel.kind === 'component' || sel.kind === 'board' || state.profile === undefined) return;
   if (state.newType === undefined || newBlocker(sel) !== undefined) return;
   const target = placeOf(sel);
@@ -1600,6 +1675,17 @@ app.addEventListener('click', (e) => {
   const el = (e.target as HTMLElement).closest<HTMLElement>('[data-action]');
   if (!el) return;
   const action = el.dataset.action;
+  if (action === 'route') {
+    route = el.dataset.route as Route;
+    state.copied = undefined;
+    render();
+    app.querySelector('.screen')?.scrollTo(0, 0);
+    return;
+  }
+  if (action?.startsWith('pass-') && state.selection.kind === 'component') {
+    passportAction(action.slice(5), state.selection);
+    return;
+  }
   switch (action) {
     case 'choose': {
       state.setup.choice = (el as HTMLInputElement).value as BaseId;
@@ -1777,11 +1863,97 @@ app.addEventListener('click', (e) => {
   }
 });
 
+function passportAction(action: string, sel: ComponentSel) {
+  const draft = editor(sel),
+    p = sel.passport;
+  draft.output = undefined;
+  draft.message = undefined;
+  try {
+    if (action === 'refresh') send({ type: 'refresh' });
+    else if (action === 'discard') editors.delete(sel.nodeId);
+    else if (action === 'save' || action === 'import') {
+      if (action === 'save' && p) review(p, draft.decisions, p.revision);
+      draft.busy = true;
+      send({
+        type: 'save-passport',
+        nodeId: sel.nodeId,
+        revision: draft.revision,
+        decisions: draft.decisions,
+        importAt: action === 'import' ? sel.pendingAt : undefined,
+      });
+    } else if (action === 'report' || action === 'audit' || action === 'sync' || action === 'verify') {
+      const text =
+        action === 'report'
+          ? report(p!)
+          : passportPrompt(
+              action,
+              state.file.fileKey!,
+              sel.nodeId,
+              action === 'audit' ? draft.context : p!.inspection.context,
+              p
+            );
+      const copied = copyText(text);
+      draft.message = copied
+        ? action === 'report'
+          ? 'Report copied'
+          : 'Prompt copied · Paste into your agent'
+        : 'Select and copy the text below.';
+      if (!copied) draft.output = text;
+    }
+  } catch (err) {
+    draft.message = String(err);
+  }
+  render();
+  if (draft.output) app.querySelector('.screen')?.scrollTo(0, 0);
+}
+app.addEventListener('change', (event) => {
+  const el = event.target as HTMLSelectElement,
+    sel = state.selection;
+  if (!el.dataset.pass || sel.kind !== 'component' || !sel.passport) return;
+  const r = sel.passport.inspection.rows[Number(el.dataset.index)]!;
+  const draft = editor(sel);
+  const old = draft.decisions.find((d) => d.id === r.id);
+  if (el.dataset.pass === 'choice') {
+    draft.decisions = draft.decisions.filter((d) => d.id !== r.id);
+    if (el.value)
+      draft.decisions.push({
+        id: r.id,
+        choice: el.value as 'apply' | 'skip' | 'keep',
+        reason: old?.reason ?? '',
+        option: '',
+      });
+  } else if (old) old.option = el.value;
+  draft.message = undefined;
+  draft.output = undefined;
+  render();
+});
+
 // Text fields update state without re-rendering (keeps focus and caret).
 app.addEventListener('input', (e) => {
   const el = e.target as HTMLInputElement;
   const field = el.dataset.field;
   const sel = state.selection;
+  if (sel.kind === 'component' && field === 'passContext') {
+    editor(sel).context = el.value;
+    return;
+  }
+  if (sel.kind === 'component' && field === 'passNote') {
+    const id = sel.passport!.inspection.rows[Number(el.dataset.index)]!.id;
+    const draft = editor(sel);
+    draft.decisions = draft.decisions.filter((d) => d.id !== id);
+    if (el.value.trim()) draft.decisions.push({ id, choice: 'note', reason: el.value, option: '' });
+    render();
+    return;
+  }
+  if (sel.kind === 'component' && field === 'passReason') {
+    const id = sel.passport?.inspection.rows[Number(el.dataset.index)]?.id;
+    const d = editor(sel).decisions.find((d) => d.id === id);
+    if (d) {
+      d.reason = el.value;
+      render();
+    }
+    return;
+  }
   if (sel.kind === 'component' && (field === 'wantText' || field === 'refOnly')) {
     const r = requestFor(sel.nodeId);
     if (field === 'wantText') r.text = el.value;
@@ -2076,6 +2248,12 @@ function mockMain(msg: UiToMain) {
   } else if (msg.type === 'pick-start') {
     reply({ type: 'pick-selection', nodes: [] });
     setTimeout(() => receive({ type: 'pick-selection', nodes: PREVIEW_PICKED }), 900);
+  } else if (msg.type === 'save-passport' && state.selection.kind === 'component' && state.selection.passport) {
+    reply({
+      type: 'selection',
+      selection: { ...state.selection, passport: review(state.selection.passport, msg.decisions, String(Date.now())) },
+    });
+    reply({ type: 'passport-result', nodeId: msg.nodeId });
   } else if (msg.type === 'save-request') {
     previewRequest = msg.record;
     try {
