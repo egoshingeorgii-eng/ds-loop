@@ -34,10 +34,11 @@ code change, rebuild (below) and run the plugin again.
 3. **Import results** saves the inspection on the anchor. Return to
    this same anchor for the group of related components. Each has an overview
    and a table of states, content and keyboard evidence. Missing Storybook
-   checks show a dash. Expand a finding to see both values and the source.
-   For a matched or unchecked finding you can record a design note.
-4. Select **Sync to Figma**, **Keep difference** (explain why), **Skip** or
-   leave a difference for later. Choose an architecture where requested.
+   checks show a dash. Filter the review with **Changes**, **To check**
+   or **Matched**. Expand a finding to compare the two values. **View
+   evidence** reveals the source. You can add notes on matched and unchecked items.
+4. Select **Sync to Figma**, **Keep** (explain why), **Skip** or leave a
+   difference for later. Click a selected action again to clear it. Choose an architecture where requested.
    **Save decisions** records these choices without changing the design.
 5. **Copy sync prompt** includes only selected edits. The agent checks the
    revision, git commit, target fingerprints and dependencies before editing.

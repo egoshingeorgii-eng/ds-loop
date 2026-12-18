@@ -1,4 +1,4 @@
-import { editorFor, renderPassport, type Editor } from './passport.ts';
+import { icon, editorFor, renderPassport, type Editor } from './passport.ts';
 import { prepareSyncPrompt, planContext, conversionPrompt, pastedInspection, passportPrompt, report, review } from '../shared/passport.ts';
 // Plugin UI (iframe). Plain DOM, no framework: "setup" (what the product is
 // built on), "home" (selection → type → "What I want" + references → Copy plan
@@ -493,10 +493,10 @@ function render() {
       : undefined;
   const nav = tabs
     ? '<div class="ps-nav">' +
-      ['Passport', 'Rebuild', 'Create']
+      (['Passport', 'Rebuild', 'Create'] as const)
         .map(
           (r) =>
-            '<button data-action="route" data-route="' + r + '" aria-pressed="' + (route === r) + '">' + r + '</button>'
+            '<button data-action="route" data-route="' + r + '" aria-pressed="' + (route === r) + '">' + icon(r) + r + '</button>'
         )
         .join('') +
       '</div>'
@@ -1696,9 +1696,37 @@ function fieldValue(name: string): string {
 }
 
 app.addEventListener('click', (e) => {
+  const finding = (e.target as Element).closest('.ps-finding > summary')?.parentElement;
+  if (finding instanceof HTMLDetailsElement && !finding.open) {
+    // Wait for native disclosure, then reveal the comparison without hiding its title.
+    requestAnimationFrame(() => {
+      const screen = finding.closest('.screen');
+      if (!screen || !finding.open) return;
+      const bounds = finding.getBoundingClientRect();
+      const viewport = screen.getBoundingClientRect();
+      if (bounds.bottom > viewport.bottom || bounds.top < viewport.top) {
+        finding.scrollIntoView({ block: 'start' });
+      }
+    });
+  }
   const el = (e.target as HTMLElement).closest<HTMLElement>('[data-action]');
   if (!el) return;
   const action = el.dataset.action;
+  if ((action==='decision' || action==='filter') && state.selection.kind==='component' && state.selection.passport) {
+    const draft=editor(state.selection);
+    if (action==='filter') {
+      draft.filter=el.dataset.filter as Editor['filter'];
+    } else {
+      const r=state.selection.passport.inspection.rows[Number(el.dataset.index)]!;
+      const old=draft.decisions.find(d=>d.id===r.id);
+      const choice=el.dataset.choice as 'apply'|'keep'|'skip';
+      draft.decisions=draft.decisions.filter(d=>d.id!==r.id);
+      if (choice!==old?.choice) draft.decisions.push({id:r.id,choice,reason:old?.reason ?? '',option:''});
+    }
+    draft.message=draft.output=undefined;
+    render();
+    return;
+  }
   if (action === 'route') {
     route = el.dataset.route as Route;
     state.copied = undefined;
@@ -1961,16 +1989,7 @@ app.addEventListener('change', (event) => {
   const r = sel.passport.inspection.rows[Number(el.dataset.index)]!;
   const draft = editor(sel);
   const old = draft.decisions.find((d) => d.id === r.id);
-  if (el.dataset.pass === 'choice') {
-    draft.decisions = draft.decisions.filter((d) => d.id !== r.id);
-    if (el.value)
-      draft.decisions.push({
-        id: r.id,
-        choice: el.value as 'apply' | 'skip' | 'keep',
-        reason: old?.reason ?? '',
-        option: '',
-      });
-  } else if (old) old.option = el.value;
+  if (old && el.dataset.pass === 'option') old.option = el.value;
   draft.message = undefined;
   draft.output = undefined;
   render();

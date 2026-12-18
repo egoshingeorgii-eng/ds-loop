@@ -8,6 +8,17 @@ const { sample } = await import(root + '/plugin/test/passportFixture.ts');
 const { world, openPlugin, node, add } = await import(root + '/plugin/test/harness/figmaMock.ts');
 const w = world();
 const i = sample();
+Object.assign(i.rows[0], {
+  title: 'Copy behavior',
+  impact: 'The same switch has opposite meanings in Figma and code.',
+  figma: 'Disabled turns off copying and the hover effect.',
+  code: 'The tag copies its value when copyable is true.',
+  proposal: 'Rename Disabled to copyable and invert the values.',
+});
+Object.assign(i.rows[1], { title: 'Keyboard focus', impact: 'The focus ring is thinner in the product.' });
+Object.assign(i.rows[2], { title: 'Paired tags', impact: 'The product can show two related tags together.' });
+Object.assign(i.rows[3], { title: 'Usage examples', impact: 'Add table and header examples to the library.' });
+i.rows.push({ ...i.rows[4], id: 'padding', title: 'Horizontal spacing', status: 'match', figma: '8px', code: '8px' });
 const tag = add(w, node('3:4', 'COMPONENT_SET', 'Tag', w.page));
 w.page.selection = [tag];
 const p = openPlugin(w, i.fileKey);
@@ -64,14 +75,37 @@ try {
   await act('cancel');
   await act('verify');
   await act('cancel');
-  await frame.getByText('Continue to Rebuild →').click();
+  await frame.getByText('Continue to Rebuild').click();
   await frame.locator('[data-field="wantText"]').fill('Keep my layout');
   await shot('rebuild');
   await frame.locator('[data-route="Passport"]').click();
   await shot('review');
-  await frame.locator('[data-key="comparison"] > summary').click();
-  for (const [k, v] of ['apply', 'keep', 'apply', 'apply'].entries())
-    await frame.locator('[data-pass="choice"][data-index="' + k + '"]').selectOption(v);
+  await frame.locator('html').evaluate((el) => {
+    el.className = 'figma-dark';
+    el.style.cssText = '--bg:#1e1e1e;--ink:#f0f0f0;--line:#383838;--bg-hover:#333;--bg-sunken:#282828;--ink-2:#bcbcbc';
+  });
+  await page.waitForTimeout(180);
+  await shot('dark');
+  await frame.locator('html').evaluate((el) => {
+    el.className = '';
+    el.style.cssText = '';
+  });
+  const filter = async (status) => frame.locator('[data-filter="' + status + '"]').click();
+  await filter('match');
+  await frame.getByText('Horizontal spacing', { exact: true }).waitFor();
+  await filter('unchecked');
+  await frame.getByText('Digits', { exact: true }).waitFor();
+  await shot('checks');
+  await filter('difference');
+  for (const [k, v] of ['apply', 'keep', 'apply', 'apply'].entries()) {
+    const item = frame.locator('[data-key="finding-' + k + '"]');
+    await item.locator('> summary').click();
+    if (k === 0) {
+      await item.locator('.ps-options').waitFor();
+      await shot('detail');
+    }
+    await item.locator('[data-choice="' + v + '"]').click();
+  }
   await frame.locator('[data-field="passReason"][data-index="1"]').fill('Shared focus');
   await frame.locator('[data-pass="option"]').selectOption('Nested tags');
   await act('save');
@@ -80,7 +114,7 @@ try {
   await act('cancel');
   const pass = () => JSON.parse(tag.getSharedPluginData('ds_loop', 'passport'));
   assert.equal(pass().decisions[1].reason, 'Shared focus');
-  await frame.locator('[data-key="comparison"] > summary').click();
+
   await frame.locator('[data-key="states-tag"] summary').click();
   await frame.locator('[data-key="states-tag"]').evaluate((el) => el.scrollIntoView({ block: 'center' }));
   await shot('states');
@@ -117,6 +151,30 @@ try {
   await frame.locator('[data-route="Rebuild"]').click();
   await frame.locator('[data-route="Passport"]').click();
   await frame.locator('[data-action="pass-paste"]').waitFor();
+  await act('cancel');
+  const longer = structuredClone(j);
+  longer.basedOn = pass().revision;
+  longer.mode = 'audit';
+  longer.rows.push({
+    id: 'avatar',
+    title: 'Avatar and person layouts',
+    target: 'tag',
+    area: 'Anatomy',
+    kind: 'composition',
+    figma:
+      'An avatar can appear next to the label. A group shows the remaining count. A person has an optional note and a remove button.',
+    code: 'There is no dedicated avatar layout or independent remove action. The product equivalent still needs verification.',
+    status: 'difference',
+    ref: 'ui/Tag.tsx#TagProps',
+  });
+  tag.setSharedPluginData('ds_loop', 'inspection', JSON.stringify(longer));
+  await frame.locator('body').evaluate((el) => el.ownerDocument.defaultView.dispatchEvent(new Event('focus')));
+  await act('import');
+  const lastItem = frame.locator('[data-key="finding-6"]');
+  await lastItem.locator('> summary').click();
+  await lastItem.locator('.ps-options').waitFor();
+  assert.equal(await lastItem.locator('[data-choice="apply"]').count(), 0);
+  await shot('long');
   assert.deepEqual(errors, []);
   console.log(
     'Both bundles passed, including import, saved decisions, sync prompt, verification import, report, navigation'

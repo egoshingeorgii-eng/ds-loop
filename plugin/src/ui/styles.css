@@ -1368,31 +1368,134 @@ details[open] > summary .chev {
 }
 
 /* Component passport */
-.ps-nav { display:flex; gap:4px; padding:8px 12px; border-bottom:1px solid var(--line) }
-.ps-nav button { flex:1; padding:6px; background:transparent; border:none; color:var(--ink-2); border-radius:5px }
-.ps-nav button:hover { background:var(--bg-hover) }
-.ps-nav button[aria-pressed=true] { background:var(--bg-selected); color:var(--ink-brand); font-weight:600 }
-.screen.passport { gap:14px; overflow-wrap:anywhere }
-.ps-heading { display:flex; justify-content:space-between; align-items:center; gap:8px }
-.ps-heading h2 { font-size:15px; line-height:20px; margin:3px 0 0 }
-.ps-counts { display:grid; grid-template-columns:repeat(3,1fr); background:var(--bg-sunken); padding:12px; border-radius:7px; color:var(--ink-2); text-align:center }
-.ps-counts b { display:block; font-size:18px; line-height:24px }
-.ps-match,.ps-ok { color:var(--ink-success) }
-.ps-gap,.passport [role=alert] { color:var(--ink-danger) }
-.ps-difference { color:var(--ink-brand) }
-.ps-target { border-top:1px solid var(--line); padding-top:12px }
-.passport summary { cursor:pointer; font-weight:500; padding:7px 0 }
-.passport summary:hover { color:var(--ink-brand) }
-.ps-row { display:grid; grid-template-columns:minmax(0,1fr); gap:6px; padding:6px 0 10px 10px; border-left:2px solid var(--line) }
-.ps-row .input { max-width:100% }
-.ps-row summary { padding:0 }
-.ps-pair { display:grid; grid-template-columns:auto minmax(0,1fr); gap:4px 10px; margin:6px 0 }
-.ps-pair b { font-weight:500; color:var(--ink-2) }
-.passport table { width:100%; text-align:left; border-collapse:collapse }
-.passport th,.passport td { padding:3px; font-size:10px }
-.passport th { background:var(--bg-sunken); font-weight:500 }
-.ps-foot { flex-wrap:wrap; justify-content:flex-end }
-.ps-foot p { flex:1 1 112px; min-width:0; overflow-wrap:anywhere }
-.ps-foot .btn { height:30px }
-.ps-start { padding:12px 16px; background:var(--bg-selected) }
-.ps-list { margin:0; padding-left:16px; display:grid; gap:6px }
+.ps-nav, .passport, .ps-foot {
+  --ps-text: color-mix(in srgb, var(--ink) 71%, var(--bg));
+  --ps-fill: color-mix(in srgb, var(--ink) 3%, var(--bg));
+  --ps-border: color-mix(in srgb, var(--ink) 13%, var(--bg));
+  --ps-orange: #b45309;
+  --ps-blue: #2563c4;
+  --ps-green: #087e57;
+  font-size: 12px;
+  line-height: 17px;
+}
+.figma-dark :is(.ps-nav,.passport,.ps-foot) {
+  --ps-orange:#ffb467;
+  --ps-blue:#81b9ff;
+  --ps-green:#6ddcae;
+}
+.ps-nav, .ps-line, .ps-heading, .ps-metrics, .ps-options, .ps-extra {
+  display:flex;
+  align-items:center;
+  gap:8px;
+}
+.ps-nav {
+  padding:0 14px;
+  gap:16px;
+  border-bottom:1px solid var(--line);
+}
+.ps-nav button, .ps-options button, .ps-metrics button {
+  border:0;
+  background:none;
+  color:var(--ps-text);
+  cursor:pointer;
+  font-weight:500;
+}
+.ps-nav button {
+  display:flex;
+  align-items:center;
+  gap:6px;
+  height:41px;
+  padding:0 4px;
+  margin-bottom:-1px;
+  border-bottom:2px solid transparent;
+}
+.ps-nav button[aria-pressed=true] {color:var(--ink);border-color:currentColor}
+.ps-nav button:hover {color:var(--ink)}
+.screen.passport {gap:16px;overflow-wrap:anywhere;padding:16px}
+.passport .caption, .ps-line span {color:var(--ps-text);font-size:11px}
+:is(.passport,.ps-foot) .btn {
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:6px;
+  height:30px;
+  padding:0 10px;
+  border-radius:7px;
+  font-size:11px;
+  font-weight:550;
+  cursor:pointer;
+}
+:is(.passport,.ps-foot) .btn:disabled {cursor:default}
+:is(.passport,.ps-foot) .btn-secondary {border-color:var(--ps-border);box-shadow:0 1px 2px #00000008}
+.ps-foot {flex-wrap:wrap; padding:12px 16px}
+.ps-foot .btn {flex:auto;height:34px;font-size:12px}
+.ps-foot .btn-primary:enabled {background:var(--ink);color:var(--bg)}
+.ps-foot .btn-primary:enabled:hover {opacity:.87}
+.ps-foot p {flex-basis:100%;font-size:11px;overflow-wrap:anywhere;color:var(--ps-text)}
+.ps-heading {gap:10px}
+.ps-heading .btn {margin-left:auto}
+.ps-heading h2 {font-size:17px;letter-spacing:-.4px;line-height:21px;margin:0}
+.ps-emblem {display:grid;place-items:center;height:36px;width:36px;flex:none;border:1px solid var(--ps-border);border-radius:10px;background:var(--ps-fill)}
+.ps-emblem svg {width:22px;height:22px;stroke-width:1.6}
+.ps-metrics {gap:6px}
+.ps-metrics button {
+  flex:1; min-width:0;
+  border-radius:8px;
+  border:1px solid var(--ps-border);
+  padding:8px 10px;
+  text-align:left;
+}
+.ps-metrics button span {display:flex;align-items:center;gap:5px;font-size:11px}
+.ps-metrics button strong {display:block;font-size:20px;line-height:24px;letter-spacing:-.6px;margin-top:2px;color:var(--ink);font-weight:550}
+.ps-metrics button[aria-pressed=true] {color:var(--ink);border-color:var(--ink);background:var(--ps-fill)}
+.ps-dot {display:inline-block;width:7px;height:7px;border-radius:50%;background:currentColor}
+.ps-difference {color:var(--ps-orange)}
+.ps-unchecked, .ps-extra svg {color:var(--ps-blue)}
+.ps-match,.ps-ok {color:var(--ps-green)}
+.ps-gap,.passport [role=alert] {color:var(--ink-danger)}
+.ps-group {display:grid;gap:9px;grid-template-columns:minmax(0,1fr)}
+.ps-line {justify-content:space-between}
+.ps-line h3 {margin:0;font-size:13px;letter-spacing:-.2px;font-weight:600}
+.passport summary {cursor:pointer;font-weight:500;list-style:none;padding:8px 0}
+.passport summary::-webkit-details-marker {display:none}
+.passport summary:hover {color:var(--ink)}
+.passport svg {flex:none}
+.ps-findings {border:1px solid var(--ps-border);border-radius:10px;overflow:hidden}
+.ps-findings > * + *, .ps-tools > details {border-top:1px solid var(--line)}
+.ps-finding > summary, .ps-extra {
+  display:flex;
+  gap:9px;
+  align-items:center;
+  padding:11px;
+}
+.ps-finding > summary:hover, .ps-metrics button:hover, .ps-options button:hover {background:var(--ps-fill)}
+.ps-mark {flex:none;border-radius:50%;width:22px;height:22px;display:grid;place-items:center;background:color-mix(in srgb,currentColor 10%,var(--bg))}
+.ps-mark svg {stroke-width:2}
+.ps-name {flex:1;min-width:0}
+.ps-name strong {display:block;font-weight:570;letter-spacing:-.12px}
+.ps-name span {font-size:11px;line-height:16px;margin-top:2px;color:var(--ps-text);font-weight:400;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ps-finding[open] > summary .ps-name span {display:none}
+.ps-finding > summary > svg {color:var(--ps-text);transform:rotate(-90deg)}
+.ps-finding[open] > summary > svg {transform:none}
+.ps-chip {font-size:10px;padding:1px 6px;border-radius:9px;background:var(--ps-fill);border:1px solid var(--ps-border)}
+.ps-body {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding:0 12px 12px}
+.ps-area {margin:-7px 0 0 30px;font-size:11px;color:var(--ps-text)}
+.ps-compare {background:var(--ps-fill);border:1px solid var(--line);border-radius:7px}
+.ps-compare > div {padding:9px 10px}
+.ps-compare > div + div {border-top:1px solid var(--line)}
+.ps-compare b {display:flex;align-items:center;gap:5px;font-size:11px;margin-bottom:3px}
+.ps-compare b svg {color:var(--ps-text)}
+.ps-options {gap:2px;border-radius:7px;background:var(--ps-fill);padding:3px;border:1px solid var(--line)}
+.ps-options button {padding:5px 7px;border-radius:5px;font-size:11px;flex:auto}
+.ps-options button[aria-pressed=true] {background:var(--bg);box-shadow:0 1px 3px #0002,0 0 0 1px var(--ps-border);color:var(--ink)}
+.ps-proof summary {padding:0;font-size:11px;color:var(--ps-text)}
+.ps-proof p {font:11px/16px ui-monospace,monospace;margin-top:6px;color:var(--ps-text)}
+.ps-proof summary::after, .ps-tools summary::after {content:'+';float:right;color:var(--ps-text)}
+:is(.ps-proof,.ps-tools details)[open] > summary::after {content:'−'}
+.ps-tools summary {padding:10px 0}
+.ps-row {display:grid;gap:4px;padding:9px 0;font-size:11px}
+.passport table {width:100%;text-align:left;border-collapse:collapse}
+.passport th,.passport td {padding:4px;font-size:11px}
+.passport th {background:var(--ps-fill);font-weight:500}
+.ps-start {padding:12px 16px;background:var(--bg-selected)}
+.ps-finding {scroll-margin-top:10px}
