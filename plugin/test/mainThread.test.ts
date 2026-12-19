@@ -129,3 +129,39 @@ test('code from a selected draft writes only on the source, stale copies and sto
   assert.equal(lookup.nodeId, draft.id);
   assert.equal(lookup.board.nodeId, board.id);
 });
+
+test('documentchange skips selection reads for unrelated edits and auto-imports on the selected anchor', async () => {
+  const { sample } = await import('./passportFixture.ts');
+  const i = sample(), w = world();
+  const tag = add(w, node(i.nodeId, 'COMPONENT_SET', 'Tag', w.page));
+  const variant = add(w, node('3:5', 'COMPONENT', 'Size=Small', tag));
+  const other = add(w, node('5:1', 'FRAME', 'Other', w.page));
+  w.page.selection = [variant];
+  const p = openPlugin(w, i.fileKey);
+  await p.send({ type: 'ready' });
+  p.posted.length = 0;
+  let reads = 0;
+  const get = tag.getSharedPluginData;
+  tag.getSharedPluginData = (ns, key) => {
+    if (key === 'inspection') reads++;
+    return get(ns, key);
+  };
+  other.setSharedPluginData('other', 'inspection', 'unrelated');
+  await p.change(other, 'name');
+  await p.change(other, 'pluginData');
+  await new Promise(resolve => setTimeout(resolve, 750));
+  assert.equal(reads, 0);
+  assert.deepEqual(p.posted.map(m => m.type), ['draft']);
+  tag.setSharedPluginData('ds_loop', 'inspection', JSON.stringify(i));
+  await p.change(tag, 'pluginData');
+  assert.equal(get('ds_loop', 'inspection'), '');
+  assert.deepEqual(JSON.parse(get('ds_loop', 'passport')).inspection, i);
+  assert.equal(selectionOf(p.posted)?.imported, true);
+  p.posted.length = 0;
+  await p.change(variant, 'name');
+  assert.equal(selectionOf(p.posted)?.nodeId, tag.id);
+  p.posted.length = 0;
+  other.setSharedPluginData('ds_loop', 'board', JSON.stringify({ v: 1, draftNodeId: '4:5' }));
+  await p.change(other, 'pluginData');
+  assert.equal(selectionOf(p.posted)?.nodeId, tag.id);
+});

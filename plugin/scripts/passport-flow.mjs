@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { allowedFile, assemble } from '../../skill/short-run.mjs';
 // Optional smoke test. Run from the repository root with Node 24 and Playwright.
 import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -109,9 +110,19 @@ try {
     assert.equal(line, `[ds-loop v1 · run ${run.id}] https://www.figma.com/design/${i.fileKey}?node-id=${anchor.id.replace(':','-')}`);
     await html.evaluate(el => delete el.dataset.promptCopy);
     assert.ok(run.prompt.startsWith('[ds-loop v1 · ' + kind + ']'));
-    const resolved = await resolveRun(line);
-    assert.equal(resolved.prompt, run.prompt);
-    return resolved.prompt;
+    assert.equal(allowedFile(line, 'Short prompts: ' + i.fileKey), i.fileKey);
+    const parts = [];
+    let offset = 0;
+    do {
+      const part = await resolveRun(line, offset);
+      assert.equal(part.offset, offset);
+      assert.equal(part.chunk.length, Math.min(2048, part.length - offset));
+      parts.push(part);
+      offset += part.chunk.length;
+    } while (offset < parts[0].length);
+    const prompt = assemble(line, parts);
+    assert.equal(prompt, run.prompt);
+    return prompt;
   }
   const context = frame.locator('[data-field="passContext"]');
   await shot('initial');

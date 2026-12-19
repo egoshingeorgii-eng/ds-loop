@@ -467,25 +467,56 @@ function sendProfileIfChanged() {
 
 figma.on('selectionchange', () => void sendSelection());
 
-// The agent writes the draft while the plugin is open (a remote change): look
-// again shortly after the page changes, while a component is selected.
-let nodeTimer: ReturnType<typeof setTimeout> | undefined;
-const onNodeChange = () => {
-  if (lastSelection.kind !== 'component' && lastSelection.kind !== 'board') return;
-  if (nodeTimer !== undefined) clearTimeout(nodeTimer);
-  nodeTimer = setTimeout(() => {
-    nodeTimer = undefined;
+const resultKeys = new Set<string>([Keys.inspection, Keys.run, Keys.passport, Keys.draft, Keys.board]);
+let draftTimer: ReturnType<typeof setTimeout> | undefined;
+function onNodeChange(changes: readonly NodeChange[]) {
+  const sel = lastSelection;
+  if (!changes.length || (sel.kind !== 'component' && sel.kind !== 'board')) return;
+  const watched = new Set(figma.currentPage.selection.map(n => n.id));
+  watched.add(sel.nodeId);
+  const anchor = sel.kind === 'board' ? sel.sourceNodeId : sel.draftOf?.nodeId;
+  if (anchor) watched.add(anchor);
+  const refresh = changes.some(change => {
+    if (watched.has(change.id)) return true;
+    // Figma reports pluginData, without the namespace or individual key.
+    if (change.type === 'DELETE' || change.node.removed ||
+        (change.type === 'PROPERTY_CHANGE' && !change.properties.includes('pluginData'))) return false;
+    return change.node.getSharedPluginDataKeys(NAMESPACE).some(key => resultKeys.has(key));
+  });
+  if (draftTimer !== undefined) clearTimeout(draftTimer);
+  if (refresh) {
+    draftTimer = undefined;
     void sendSelection();
+    return;
+  }
+  // Keep coalescing unrelated edits for the layout and draft scan only.
+  draftTimer = setTimeout(() => {
+    draftTimer = undefined;
+    if (lastSelection === sel && !picking && !navigating) void sendDraft(sel);
   }, 700);
-};
-let watchedPage: PageNode = figma.currentPage;
-watchedPage.on('nodechange', onNodeChange);
+}
+
+// Dynamic-page manifests require loadAllPagesAsync before documentchange.
+// Keep the page listener active until registration succeeds, including offline.
+let watchedPage: PageNode | undefined = figma.currentPage;
+const pageChanges = (event: NodeChangeEvent) => onNodeChange(event.nodeChanges);
+watchedPage.on('nodechange', pageChanges);
 figma.on('currentpagechange', () => {
-  watchedPage.off('nodechange', onNodeChange);
-  watchedPage = figma.currentPage;
-  watchedPage.on('nodechange', onNodeChange);
+  if (watchedPage) {
+    watchedPage.off('nodechange', pageChanges);
+    watchedPage = figma.currentPage;
+    watchedPage.on('nodechange', pageChanges);
+  }
   void sendSelection();
 });
+void figma.loadAllPagesAsync().then(() => {
+  figma.on('documentchange', event => {
+    onNodeChange(event.documentChanges.filter((c): c is NodeChange =>
+      c.type === 'CREATE' || c.type === 'DELETE' || c.type === 'PROPERTY_CHANGE'));
+  });
+  watchedPage?.off('nodechange', pageChanges);
+  watchedPage = undefined;
+}).catch(() => { /* Continue watching the current page. */ });
 
 /** Go to the node's page, select it and zoom to it. */
 async function showNode(node: SceneNode) {

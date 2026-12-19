@@ -475,6 +475,17 @@ The skill resolves the pasted link with use_figma, checks identity,
 version, header and current revision before dispatch and before writes,
 and asks for a fresh prompt on mismatch. Shared data is public to plugins
 and editable. IDs are freshness checks only. Never include secrets.
+
+Read up to 2,048 UTF-16 units per response, checking offsets, total length
+and the full SHA-256 on every chunk.
+Verify the joined prompt against the same hash over UTF-8.
+
+Other editors can replace the request before the first read, so the hash
+cannot establish authorship. For files outside the exact `Short prompts:`
+list in private `skill/local.md`, ask for the full text.
+Show the kind, component and brief or approved edits before work and wait
+for explicit confirmation for sync and code.
+
 Reports and manual JSON conversion remain direct clipboard text.
 
 [Figma limits each entry](https://developers.figma.com/docs/plugins/api/properties/nodes-setsharedplugindata/)

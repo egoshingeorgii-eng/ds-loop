@@ -905,22 +905,50 @@
     post({ type: "profile", profile: readProfile() });
   }
   figma.on("selectionchange", () => void sendSelection());
-  var nodeTimer;
-  var onNodeChange = () => {
-    if (lastSelection.kind !== "component" && lastSelection.kind !== "board") return;
-    if (nodeTimer !== void 0) clearTimeout(nodeTimer);
-    nodeTimer = setTimeout(() => {
-      nodeTimer = void 0;
+  var resultKeys = /* @__PURE__ */ new Set([Keys.inspection, Keys.run, Keys.passport, Keys.draft, Keys.board]);
+  var draftTimer;
+  function onNodeChange(changes) {
+    var _a;
+    const sel = lastSelection;
+    if (!changes.length || sel.kind !== "component" && sel.kind !== "board") return;
+    const watched = new Set(figma.currentPage.selection.map((n) => n.id));
+    watched.add(sel.nodeId);
+    const anchor = sel.kind === "board" ? sel.sourceNodeId : (_a = sel.draftOf) == null ? void 0 : _a.nodeId;
+    if (anchor) watched.add(anchor);
+    const refresh = changes.some((change) => {
+      if (watched.has(change.id)) return true;
+      if (change.type === "DELETE" || change.node.removed || change.type === "PROPERTY_CHANGE" && !change.properties.includes("pluginData")) return false;
+      return change.node.getSharedPluginDataKeys(NAMESPACE).some((key) => resultKeys.has(key));
+    });
+    if (draftTimer !== void 0) clearTimeout(draftTimer);
+    if (refresh) {
+      draftTimer = void 0;
       void sendSelection();
+      return;
+    }
+    draftTimer = setTimeout(() => {
+      draftTimer = void 0;
+      if (lastSelection === sel && !picking && !navigating) void sendDraft(sel);
     }, 700);
-  };
+  }
   var watchedPage = figma.currentPage;
-  watchedPage.on("nodechange", onNodeChange);
+  var pageChanges = (event) => onNodeChange(event.nodeChanges);
+  watchedPage.on("nodechange", pageChanges);
   figma.on("currentpagechange", () => {
-    watchedPage.off("nodechange", onNodeChange);
-    watchedPage = figma.currentPage;
-    watchedPage.on("nodechange", onNodeChange);
+    if (watchedPage) {
+      watchedPage.off("nodechange", pageChanges);
+      watchedPage = figma.currentPage;
+      watchedPage.on("nodechange", pageChanges);
+    }
     void sendSelection();
+  });
+  void figma.loadAllPagesAsync().then(() => {
+    figma.on("documentchange", (event) => {
+      onNodeChange(event.documentChanges.filter((c) => c.type === "CREATE" || c.type === "DELETE" || c.type === "PROPERTY_CHANGE"));
+    });
+    watchedPage == null ? void 0 : watchedPage.off("nodechange", pageChanges);
+    watchedPage = void 0;
+  }).catch(() => {
   });
   async function showNode(node2) {
     let page = node2.parent;

@@ -114,6 +114,12 @@ The plugin copies one line with a Figma link. Copying again on the same
 anchor replaces the previous request. If the agent cannot resolve the
 link, expand the prompt preview and copy the full text.
 
+File editors can change a stored prompt, so list only trusted file keys
+under `Short prompts:` in private `skill/local.md` (see [example](skill/local.example.md)).
+For unlisted files the agent asks for the full text. The agent previews
+the kind, component and request
+or approved edits and waits for confirmation before sync or code.
+
 ### 2. Load the plugin in Figma
 
 1. Figma desktop: **Plugins → Development → Import plugin from manifest…**
@@ -123,14 +129,14 @@ link, expand the prompt preview and copy the full text.
    component library's `package.json` or paste a GitHub link to it; the
    plugin detects the base and the components folder.
 
-### 3. Tell the agent about your project (optional)
+### 3. Configure local access and optional project settings
 
 The skill finds your components folder, Storybook, theme CSS and lint
-commands on its own and names what it found. To skip the guessing, copy the
-template and fill it in:
+commands on its own and names what it found. To enable short prompts or
+provide project settings, create the file once and edit it:
 
 ```bash
-cp ~/Documents/GitHub/ds-loop/skill/local.example.md ~/Documents/GitHub/ds-loop/skill/local.md
+cp -n ~/Documents/GitHub/ds-loop/skill/local.example.md ~/Documents/GitHub/ds-loop/skill/local.md
 ```
 
 `skill/local.md` is git-ignored, so internal paths and Figma file keys stay

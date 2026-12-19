@@ -3,8 +3,16 @@
 Copy this file to `skill/local.md` and fill it in for your product repo.
 `local.md` is git-ignored, so internal paths and file keys stay on your
 machine. The agent reads it first, and its values win over the skill's
-examples. Anything left out, the agent finds on its own (`code.md`, step 0)
-and names in its report.
+examples. Except for short prompt access, the agent discovers missing settings (`code.md`, step 0)
+and names them in its report.
+
+## Trusted Figma files
+
+- Short prompts: <fileKey>, <anotherFileKey>
+
+Replace the placeholders with exact comma-separated keys of files whose
+editors you trust. Leave this field empty or omit it to require full prompts.
+The Figma DS file key below does not grant access.
 
 ## Folders
 
