@@ -1,3 +1,4 @@
+import { shortPrompt, type Run, type RunKind } from '../shared/run.ts';
 import { auditedProduct, rebuildType, outputName, type RebuildMode } from '../shared/rebuild.ts';
 import { dirty, icon, editorFor, renderPassport, type Editor } from './passport.ts';
 import { ReplyError, prepareSyncPrompt, planContext, conversionPrompt, pastedInspection, passportPrompt, report, review } from '../shared/passport.ts';
@@ -96,7 +97,7 @@ interface State {
       }
     | undefined;
   /** Last "Copy … prompt": which one, the text, and whether copying worked. */
-  copied: { readonly kind: PromptKind; readonly forNode: string; readonly text: string; readonly ok: boolean } | undefined;
+  copied: { readonly kind: PromptKind; readonly forNode: string; readonly text: string; readonly prompt: string; readonly ok: boolean } | undefined;
   /** Pasted link that did not parse. */
   fileLinkError: string;
   /** "What I want" + references being written, per designer's component (seeded from its stored `request`). */
@@ -182,6 +183,18 @@ function editor(sel: ComponentSel) {
 let comparison: import('../shared/messages.ts').Comparison | undefined;
 function receive(msg: MainToUi) {
   switch (msg.type) {
+    case 'run-result': {
+      if (pendingRun?.run.id !== msg.id) return;
+      const { run, deliver } = pendingRun;
+      pendingRun = undefined;
+      if (msg.error && !msg.fallback) {
+        send({ type: 'notify', message: msg.error });
+        send({ type: 'refresh' });
+        return;
+      }
+      deliver(msg.fallback ? run.prompt : shortPrompt(run), !!msg.fallback);
+      return;
+    }
     case 'passport-result': {
       const draft = editors.get(msg.nodeId);
       if (draft) {
@@ -198,6 +211,7 @@ function receive(msg: MainToUi) {
       break;
     case 'init':
       state.ready = true;
+      if (msg.selection.kind === 'component' && msg.selection.draftOf && !msg.selection.imported) route = 'Rebuild';
       state.profile = msg.profile;
       state.selection = msg.selection;
       seedRequest(msg.selection);
@@ -207,7 +221,9 @@ function receive(msg: MainToUi) {
       break;
     case 'selection':
       if (!sameSubject(state.selection, msg.selection)) {
-        if (msg.selection.kind === 'component' && !state.picking && route !== 'Rebuild') route = 'Passport';
+        pendingRun = undefined;
+        if (msg.selection.kind === 'component' && !state.picking && route !== 'Rebuild')
+          route = msg.selection.draftOf ? 'Rebuild' : 'Passport';
         comparison = undefined;
         flushSave();
         state.editingType = false;
@@ -217,8 +233,12 @@ function receive(msg: MainToUi) {
       }
       state.selection = msg.selection;
       if (msg.selection.kind === 'component') {
+        if (msg.selection.imported) route = 'Passport';
         const draft = editors.get(msg.selection.nodeId);
-        if (draft?.checking) {
+        if (draft && draft.revision !== (msg.selection.passport?.revision ?? '')) {
+          pendingRun = undefined;
+          if (draft.waiting) route = 'Passport';
+        } else if (draft?.checking) {
           draft.checking = false;
           draft.message = msg.selection.pendingAt ? undefined : 'No new results in Figma yet.';
         }
@@ -285,8 +305,9 @@ function receive(msg: MainToUi) {
       return;
   }
   render();
-  if (msg.type === 'passport-result' && !msg.error && state.selection.kind === 'component' &&
-      state.selection.nodeId === msg.nodeId) app.querySelector('.screen')?.scrollTo(0, 0);
+  if ((msg.type === 'selection' && msg.selection.kind === 'component' && msg.selection.imported) ||
+      (msg.type === 'passport-result' && !msg.error && state.selection.kind === 'component' &&
+       state.selection.nodeId === msg.nodeId)) app.querySelector('.screen')?.scrollTo(0, 0);
   if (msg.type === 'comparison') requestAnimationFrame(() =>
     app.querySelector('.rb-compare')?.scrollIntoView({ block: 'center' }));
 }
@@ -478,7 +499,19 @@ window.addEventListener('pointerup', releasePointer, true);
 window.addEventListener('pointercancel', releasePointer, true);
 window.addEventListener('blur', releasePointer);
 
+const protectedReviews = new Set<string>();
 function render() {
+  const subject = state.selection;
+  if (inFigma && subject.kind === 'component') {
+    const current = editors.get(subject.nodeId);
+    const protect = !!current && current.revision === (subject.passport?.revision ?? '') &&
+      (dirty(current, subject.passport) || !!current.pasted);
+    if (protectedReviews.has(subject.nodeId) !== protect) {
+      if (protect) protectedReviews.add(subject.nodeId);
+      else protectedReviews.delete(subject.nodeId);
+      send({ type: 'protect-review', nodeId: subject.nodeId, dirty: protect });
+    }
+  }
   if (pointerDown && state.ready) {
     renderWaiting = true;
     return;
@@ -529,7 +562,11 @@ function render() {
   let body: string;
   if (passport && sel.kind === 'component') {
     const legacy = state.draft?.sourceNodeId === sel.nodeId ? state.draft.legacyStates : undefined;
-    body = renderPassport(sel, editor(sel), state.file.fileKey ? '' : renderPromptBox(sel), legacy);
+    const result = lookupFor(sel.nodeId);
+    const ready = result?.kind === 'found' && state.profile && !sel.draftOf
+      ? `<button class="btn btn-secondary" data-action="route" data-route="Rebuild">View ${esc(result.name)}${result.board ? ' and plan' : ''}</button>`
+      : '';
+    body = renderPassport(sel, editor(sel), state.file.fileKey ? '' : renderPromptBox(sel), legacy, ready);
   } else if (tabs && route === 'Rebuild' && sel.kind === 'component' && !sel.draftOf && !state.profile) {
     const header = studioHeader('Rebuild', sel.name, 'Choose what to do in Figma') + modePicker(sel);
     body = renderSetup(header);
@@ -1156,8 +1193,9 @@ function renderPromptBox(sel: { readonly nodeId: string }): string {
       <p class="copy-status${c.ok ? ' is-ok' : ''}" role="status">${
         c.ok ? '✓ Copied — paste it to your agent' : 'Couldn’t copy automatically — click the text, then ⌘C.'
       }</p>
-      <details class="prompt-preview" data-key="preview" ${c.ok?'':'open'}><summary>View agent prompt</summary>
-      <textarea class="prompt-text" readonly rows="8" data-prompt spellcheck="false">${esc(c.text)}</textarea></details>
+      ${!c.ok && c.text !== c.prompt ? `<textarea class="prompt-text" readonly rows="3" data-prompt spellcheck="false">${esc(c.text)}</textarea>` : ''}
+      <details class="prompt-preview" data-key="preview" ${!c.ok && c.text === c.prompt ? 'open' : ''}><summary>View full prompt</summary>
+      <textarea class="prompt-text" readonly rows="8" data-prompt spellcheck="false">${esc(c.prompt)}</textarea></details>
     </div>`);
   }
   if (state.file.how === 'pasted' && state.file.fileKey) {
@@ -1524,6 +1562,25 @@ function copyText(text: string): boolean {
   return ok;
 }
 
+type Deliver = (text: string, fallback: boolean) => void;
+let pendingRun: { run: Run; deliver: Deliver } | undefined;
+
+// Only expose a link once the main thread has confirmed the exact stored JSON.
+function publish(kind: RunKind, nodeId: string, revision: string, prompt: string, deliver: Deliver) {
+  const fileKey = state.file.fileKey;
+  if (!inFigma || !fileKey) return deliver(prompt, false);
+  const id = kind + '-' + Array.from(crypto.getRandomValues(new Uint8Array(10)), b => b.toString(16).padStart(2, '0')).join('');
+  const run: Run = { v: 1, id, kind, nodeId, fileKey, revision, prompt };
+  pendingRun = { run, deliver };
+  send({ type: 'save-run', run });
+}
+
+function publishPlanOrCode(kind: PromptKind, forNode: string, nodeId: string, revision: string, prompt: string) {
+  publish(kind, nodeId, revision, prompt, (text, fallback) => {
+    copyAndShow(kind, forNode, text, prompt, fallback);
+  });
+}
+
 function copyPrompt() {
   const sel = state.selection;
   if (sel.kind !== 'component' || state.profile === undefined || state.base.status === 'loading') return;
@@ -1549,7 +1606,7 @@ function copyPrompt() {
     request,
   });
   const evidence = sel.passport ? '\n\n'+planContext(sel.passport) : '';
-  copyAndShow('plan', sel.nodeId, text+evidence);
+  publishPlanOrCode('plan', sel.nodeId, sel.nodeId, sel.passport?.revision ?? '', text + evidence);
 }
 
 function createPlace(sel: ComponentSel): PlaceSel {
@@ -1570,27 +1627,29 @@ function copyNewPrompt() {
     spec: state.base.status === 'ready' ? state.base.spec : undefined,
     request: buildRequest(state.fields.newWant ?? '', []),
   });
-  copyAndShow('plan', NEW_KEY, text);
+  publishPlanOrCode('plan', NEW_KEY, target.container?.nodeId ?? target.pageId, '', text);
 }
 
 /** Copies, shows the text under "What I want", and says so. */
-function copyAndShow(kind: PromptKind, forNode: string, text: string) {
+function copyAndShow(kind: PromptKind, forNode: string, text: string, prompt: string, fallback: boolean) {
   let ok = copyText(text);
-  state.copied = { kind, forNode, text, ok };
+  state.copied = { kind, forNode, text, prompt, ok };
   render();
   if (!ok && navigator.clipboard) {
     // Outside Figma (browser preview) the async API may work where execCommand did not.
     navigator.clipboard.writeText(text).then(
       () => {
+        if (state.copied?.text !== text) return;
         ok = true;
-        state.copied = { kind, forNode, text, ok };
+        state.copied = { kind, forNode, text, prompt, ok };
         render();
       },
       () => undefined
     );
   }
   app.querySelector('.copy-status')?.scrollIntoView({ block: 'center' });
-  if (ok) send({ type: 'notify', message: `${kind === 'plan' ? 'Plan' : 'Code'} prompt copied — paste it to your agent` });
+  if (fallback) send({ type: 'notify', message: ok ? 'Couldn’t save a link. Full prompt copied.' : 'Copy the full prompt below.' });
+  else if (ok) send({ type: 'notify', message: `${kind === 'plan' ? 'Plan' : 'Code'} prompt copied — paste it to your agent` });
 }
 
 /** The latest request, saved on the component now (a pending typing save is folded in). */
@@ -1630,7 +1689,7 @@ function copyCodePrompt() {
     request,
     layout: state.draft?.layout ?? [],
   });
-  copyAndShow('code', sourceId, text);
+  publishPlanOrCode('code', sourceId, sourceId, (sel.draftOf ? sel.draftOf.revision : sel.passport?.revision) ?? '', text);
 }
 
 // ---------- actions ----------
@@ -1815,6 +1874,7 @@ app.addEventListener('click', (e) => {
     if (state.selection.kind==='component' && state.selection.evidenceNode) {
       send({type:'show-node',nodeId:state.selection.nodeId});
     }
+    pendingRun = undefined;
     route = el.dataset.route as Route;
     state.copied = undefined;
     render();
@@ -2090,21 +2150,28 @@ function passportAction(action: string, sel: ComponentSel) {
               p,
               document.documentElement.lang
             );
-      const copied = copyText(text);
-      if (action!=='report') {
-        draft.pasting = false;
-        draft.recovery = draft.pasteError = undefined;
-        draft.pasted = undefined;
-        draft.waiting=action;
-        void storage.set(waitingKey(sel),{revision:draft.revision,action});
-        send({type:'refresh'});
+      if (action === 'report') {
+        if (copyText(text)) draft.message = 'Report copied';
+        else draft.output = text;
+      } else {
+        publish(action === 'prepare' ? 'audit' : action, sel.nodeId, draft.revision, text, (value, fallback) => {
+          if (editors.get(sel.nodeId) !== draft) return;
+          const copied = copyText(value);
+          draft.pasting = false;
+          draft.recovery = draft.pasteError = undefined;
+          draft.pasted = undefined;
+          draft.waiting = action;
+          draft.fullPrompt = text;
+          draft.message = copied
+            ? fallback ? 'Couldn’t save a link. Full prompt copied.' : 'Prompt copied · Paste into your agent'
+            : 'Select and copy the text below.';
+          draft.output = copied ? undefined : value;
+          void storage.set(waitingKey(sel), { revision: draft.revision, action });
+          render();
+          app.querySelector('.screen')?.scrollTo(0, 0);
+          send({ type: 'refresh' });
+        });
       }
-      draft.message = copied
-        ? action === 'report'
-          ? 'Report copied'
-          : 'Prompt copied · Paste into your agent'
-        : 'Select and copy the text below.';
-      if (!copied) draft.output = text;
     }
   } catch (err) {
     if (action === 'manual') {

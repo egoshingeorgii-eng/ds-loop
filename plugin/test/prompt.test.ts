@@ -1,3 +1,6 @@
+import { fitsEntry, shortPrompt, type Run } from '../src/shared/run.ts';
+import { createHash } from 'node:crypto';
+import { runInNewContext } from 'node:vm';
 // "Prompt: plan" (CONTRACT §5). Snapshot built from the synthetic Sample DS
 // (test/sampleDs.ts) + the real Base UI sources (fixtures):
 // test/snapshots/plan-prompt-ds-popover.txt — rewrite it with
@@ -270,4 +273,92 @@ test('result: a new v2 by default (old records too), the existing one when chose
   // The Figma half is the same: the v2 is still built beside the designer's component.
   const strip = (p: string) => p.split('\n').filter((l) => !l.startsWith('Result: ')).join('\n');
   assert.equal(strip(existing), strip(v2));
+});
+
+test('short handoff keeps the full plan off the clipboard and rejects stale or unrelated runs', async () => {
+  const prompt = await readFile(SNAPSHOT, 'utf8');
+  const run: Run = { v: 1, id: 'plan-123', kind: 'plan', prompt, nodeId: DS_SOURCE.nodeId, fileKey: DS_FILE_KEY, revision: '' };
+  const line = shortPrompt(run);
+  assert.equal(line, '[ds-loop v1 · run plan-123] ' + nodeUrl(DS_FILE_KEY, DS_SOURCE.nodeId));
+  const data = { run: JSON.stringify(run), passport: '' };
+  const node = { id: run.nodeId, type: 'COMPONENT_SET', getSharedPluginData: (_: string, key: keyof typeof data) => data[key] };
+  const resolve = runInNewContext(await readFile(new URL('../../skill/read-run.js', import.meta.url), 'utf8') + '\nreadRun', {
+    figma: { getNodeByIdAsync: async () => node, fileKey: DS_FILE_KEY },
+  });
+  const { assemble, allowedFile } = await import(new URL('../../skill/short-run.mjs', import.meta.url).href);
+  assert.equal(allowedFile(line, '- Short prompts: Other, ' + DS_FILE_KEY), DS_FILE_KEY);
+  for (const notes of ['', 'Figma DS file key: ' + DS_FILE_KEY, 'Short prompts: *',
+    'Short prompts: ' + DS_FILE_KEY + 'More', 'Short prompts: ' + DS_FILE_KEY.toLowerCase(),
+    'Short prompts: ' + DS_FILE_KEY + ', *', 'Short prompts: ' + DS_FILE_KEY + '\nShort prompts: Other']) {
+    assert.equal(allowedFile(line, notes), undefined);
+  }
+  const parts = [];
+  for (let offset = 0; offset < prompt.length; offset += 2048) parts.push(await resolve(line, offset));
+  assert.equal(assemble(line, parts), prompt);
+  for (const patch of [{ id: 'plan-456' }, { revision: 'changed' }, { kind: 'code' }, { v: 2 },
+    { fileKey: 'OtherFile' }, { nodeId: '9:9' }, { prompt: '[ds-loop v1 · sync]\n' }]) {
+    data.run = JSON.stringify({ ...run, ...patch });
+    await assert.rejects(resolve(line), /fresh prompt/);
+  }
+  data.run = JSON.stringify(run);
+  data.passport = JSON.stringify({ v: 1, revision: 'changed', inspection: { nodeId: run.nodeId, fileKey: DS_FILE_KEY } });
+  await assert.rejects(resolve(line), /fresh prompt/);
+  data.run = '';
+  await assert.rejects(resolve(line), /fresh prompt/);
+});
+
+test('entry size includes namespace, key and UTF-8 JSON bytes', () => {
+  const value = JSON.stringify('😀я'.repeat(16664) + 'abcd');
+  assert.equal(Buffer.byteLength('ds_looprun' + value), 100000);
+  assert.ok(fitsEntry('run', value));
+  assert.ok(!fitsEntry('run', value + ' '));
+  assert.ok(!fitsEntry('passport', value));
+});
+
+test('90 kB run survives JSON transport and rejects tampering in storage or in transit', async () => {
+  const { assemble } = await import(new URL('../../skill/short-run.mjs', import.meta.url).href);
+  const prefix = await readFile(SNAPSHOT, 'utf8');
+  const start = prefix.padEnd(Math.ceil(prefix.length / 2048) * 2048 + 2047, 'x') + '😀Привет\n';
+  const prompt = start + 'a'.repeat(90_000 - Buffer.byteLength(start));
+  const run: Run = { v: 1, id: 'plan-large', kind: 'plan', prompt, nodeId: DS_SOURCE.nodeId, fileKey: DS_FILE_KEY, revision: '' };
+  const line = shortPrompt(run);
+  let raw = JSON.stringify(run);
+  assert.ok(fitsEntry('run', raw));
+  const node = { id: run.nodeId, type: 'COMPONENT_SET', getSharedPluginData: (_: string, k: string) => k === 'run' ? raw : '' };
+  const source = await readFile(new URL('../../skill/read-run.js', import.meta.url), 'utf8');
+  const { readRun, promptHash } = runInNewContext(source + '\n({readRun, promptHash})', {
+    figma: { getNodeByIdAsync: async () => node, fileKey: DS_FILE_KEY },
+  });
+  const hash = (s: string) => createHash('sha256').update(s).digest('hex');
+  for (const n of [0, 1, 55, 56, 57, 63, 64, 65, 120]) {
+    assert.equal(promptHash('x'.repeat(n)), hash('x'.repeat(n)));
+  }
+  const parts: Array<{ chunk: string; offset: number }> = [];
+  const expected = hash(prompt);
+  for (let offset = 0; offset < prompt.length; offset += 2048) {
+    const part = JSON.parse(JSON.stringify(await readRun(line, offset)));
+    assert.equal(part.hash, expected);
+    assert.equal(part.length, prompt.length);
+    assert.equal(part.chunk, prompt.slice(offset, offset + 2048));
+    parts.push(part);
+  }
+  assert.equal(assemble(line, parts), prompt);
+  const i = Math.floor(parts.length / 2);
+  const middle = parts[i]!;
+  const replace = (patch: object) => parts.map((part, j) => j === i ? { ...part, ...patch } : part);
+  for (const patch of [{ id: 'plan-other' }, { revision: 'new' }, { hash: 'new' }, { offset: 0 },
+    { length: 1 }, { chunk: 'b' + middle.chunk.slice(1) }]) {
+    assert.throws(() => assemble(line, replace(patch)), /fresh prompt/);
+  }
+  raw = JSON.stringify({ ...run, prompt: prompt.slice(0, -1) + 'z' });
+  const changed = await readRun(line, middle.offset);
+  assert.equal(changed.chunk, middle.chunk);
+  assert.throws(() => assemble(line, replace(changed)), /fresh prompt/);
+  raw = JSON.stringify({ ...run, prompt: prefix + '\0'.repeat(4096) });
+  const worst = await readRun(line, prefix.length);
+  assert.ok(Buffer.byteLength(JSON.stringify({ text: JSON.stringify(worst) })) < 20_000);
+  assert.equal((await readRun(line, 0, 1)).chunk, '[');
+  for (const [offset, limit] of [[-1, 1], [0, 0], [0, 2049], [100000, 1]]) {
+    await assert.rejects(readRun(line, offset, limit), /fresh prompt/);
+  }
 });

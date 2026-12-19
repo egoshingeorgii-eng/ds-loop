@@ -31,7 +31,7 @@ code change, rebuild (below) and run the plugin again.
    data. Use **Copy audit prompt** in your agent in the product repo.
    The agent needs access to that repo and the official Figma MCP. Task
    links require a corresponding integration or a pasted task description.
-3. **Import results** saves the inspection on the anchor. Return to
+3. Results appear automatically when you reopen the plugin or reselect the anchor. Use **Import results** if prompted, or **Paste agent result** for manual JSON. Return to
    this same anchor for the group of related components. Each has an overview
    and a table of states, content and keyboard evidence. Missing Storybook
    checks show a dash. Filter the review with **Changes**, **To check**
@@ -45,7 +45,7 @@ code change, rebuild (below) and run the plugin again.
    revision, git commit, target fingerprints and dependencies before editing.
    It checks local instances, updates the selected nodes and checks the
    resulting design. The agent cannot guarantee remote consumer coverage.
-   Import the new results and choose **View results** to see what was fixed.
+   Choose **View results** to see what was fixed.
    Library publication remains manual.
 6. **Copy follow-up prompt** targets missing checks. **Copy audit prompt** copies a
    fresh audit prompt. **Prepare sync** requests safe proposals for differences
@@ -81,8 +81,9 @@ See [agent workflow](../skill/passport.md) and [guard](../skill/passport-figma.j
    one.
 7. If the plugin asks for **Link to this file**: **Share → Copy link**, paste,
    **Save** (once per file).
-8. Click **Copy plan prompt** (bottom right). "✓ Copied" and the prompt text
-   appear; if copying failed, click the text and press ⌘C. Text and
+8. Click **Copy plan prompt**. Send the single line to an agent with the
+   [DS Loop skill](../skill/SKILL.md). Expand the preview for the full prompt.
+   If copying failed, click the text and press ⌘C. Text and
    references are saved on your component (`request`) as you write — no
    need to copy first — so they are there next time you open the plugin.
 9. In Claude Code, in the product repo, paste the prompt and send it. The

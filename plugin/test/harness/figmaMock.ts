@@ -15,6 +15,7 @@ export interface MockNode {
   children: MockNode[];
   shared: Data;
   componentPropertyDefinitions?: Record<string, unknown>;
+  getSharedPluginDataKeys(ns: string): string[];
   getSharedPluginData(ns: string, key: string): string;
   setSharedPluginData(ns: string, key: string, value: string): void;
   getPluginData(key: string): string;
@@ -32,6 +33,7 @@ export function node(id: string, type: string, name: string, parent: MockNode | 
     children: [],
     shared,
     componentPropertyDefinitions: type === 'COMPONENT_SET' || type === 'COMPONENT' ? {} : undefined,
+    getSharedPluginDataKeys: ns => [...shared].filter(([key, value]) => key.startsWith(ns + '/') && value).map(([key]) => key.slice(ns.length + 1)),
     getSharedPluginData: (ns, key) => shared.get(`${ns}/${key}`) ?? '',
     setSharedPluginData: (ns, key, value) => void shared.set(`${ns}/${key}`, value),
     getPluginData: (key) => own.get(key) ?? '',
@@ -62,6 +64,8 @@ export function add(w: World, n: MockNode): MockNode {
 export function openPlugin(w: World, fileKey = 'DsLoopMockFileKey00000000') {
   const posted: Array<Record<string, unknown>> = [];
   const handlers = new Map<string, () => void>();
+  type Change = { id: string; node: MockNode; type: string; properties: string[] };
+  let documentHandler: ((event: { documentChanges: Change[] }) => void) | undefined;
   const ui = {
     postMessage: (m: Record<string, unknown>) => void posted.push(m),
     onmessage: undefined as undefined | ((m: unknown) => Promise<void>),
@@ -79,7 +83,11 @@ export function openPlugin(w: World, fileKey = 'DsLoopMockFileKey00000000') {
     root: w.root,
     fileKey,
     currentPage: page,
-    on: (ev: string, fn: () => void) => void handlers.set(ev, fn),
+    loadAllPagesAsync: async () => undefined,
+    on: (ev: string, fn: () => void) => {
+      if (ev === 'documentchange') documentHandler = fn;
+      else handlers.set(ev, fn);
+    },
     notify: () => undefined,
     getNodeByIdAsync: async (id: string) => w.byId.get(id) ?? null,
     setCurrentPageAsync: async () => undefined,
@@ -97,5 +105,10 @@ export function openPlugin(w: World, fileKey = 'DsLoopMockFileKey00000000') {
     handlers.get('selectionchange')?.();
     await new Promise((r) => setTimeout(r, 0));
   };
-  return { posted, send, select };
+  const change = async (node: MockNode, ...properties: string[]) => {
+    if (!documentHandler) throw Error('No documentchange listener');
+    documentHandler({ documentChanges: [{ id: node.id, node, type: 'PROPERTY_CHANGE', properties }] });
+    await new Promise(r => setTimeout(r, 0));
+  };
+  return { posted, send, select, change };
 }

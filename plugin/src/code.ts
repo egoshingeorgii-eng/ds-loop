@@ -1,3 +1,4 @@
+import { fitsEntry, type Run } from './shared/run.ts';
 import {
   evidenceLayers,
   mergeInspection,
@@ -6,6 +7,7 @@ import {
   review,
   validInspection,
   validStates,
+  type Decision,
   type Inspection,
   type States,
 } from './shared/passport.ts';
@@ -104,29 +106,85 @@ async function savePassport(msg: Extract<UiToMain, { type: 'save-passport' }>) {
     lastSelection.nodeId !== n.id
   )
     throw Error('Select the original local component.');
-  const { passport, pendingAt, passportError, invalidInspection } = passportInfo(n);
+  const info = passportInfo(n);
+  const { passport, pendingAt, passportError, invalidInspection } = info;
   // A validated manual result can replace a rejected inspection, never an invalid passport.
   const replacingInvalid = invalidInspection && msg.pasted !== undefined;
   if ((passportError && !replacingInvalid) || (passport?.revision ?? '') !== msg.revision || pendingAt !== msg.importAt)
     throw Error(passportError || 'Results changed. Refresh before saving.');
+  persistPassport(n, info, msg.decisions, msg.pasted);
+}
+
+function persistPassport(n: Anchor, info: ReturnType<typeof passportInfo>, decisions: Decision[], pasted?: string) {
+  const { passport, pendingAt, invalidInspection } = info;
+  const replacingInvalid = invalidInspection && pasted !== undefined;
   const revision = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
-  if (pendingAt && msg.pasted !== undefined) throw Error('A result is already waiting. Refresh first.');
-  const incoming = msg.pasted !== undefined
-    ? pastedInspection(msg.pasted, fileInfo().fileKey ?? '', n.id, msg.revision)
+  if (pendingAt && pasted !== undefined) throw Error('A result is already waiting. Refresh first.');
+  const incoming = pasted !== undefined
+    ? pastedInspection(pasted, fileInfo().fileKey ?? '', n.id, passport?.revision ?? '')
     : pendingAt ? parseStored(n.getSharedPluginData(NAMESPACE, Keys.inspection)) as Inspection : undefined;
   const next = incoming
     ? mergeInspection(passport, incoming, revision)
-    : review(passport!, msg.decisions, revision);
+    : review(passport!, decisions, revision);
   const data = JSON.stringify(next);
+  if (!fitsEntry(Keys.passport, data)) throw Error('Passport exceeds 100 kB. Ask for a more compact inspection.');
   n.setSharedPluginData(NAMESPACE, Keys.passport, data);
   if (n.getSharedPluginData(NAMESPACE, Keys.passport) !== data) throw Error('Could not confirm the saved passport.');
   if (pendingAt || replacingInvalid) n.setSharedPluginData(NAMESPACE, Keys.inspection, '');
 }
 
+const editing = new Set<string>();
+function importPending(n: Anchor) {
+  const info = passportInfo(n);
+  if (!info.pendingAt || n.remote || editing.has(n.id)) return info;
+  try {
+    persistPassport(n, info, []);
+    return { ...passportInfo(n), imported: true };
+  } catch (err) {
+    return { ...info, passportError: String(err) };
+  }
+}
+
+// A slower lookup from a previous click must not replace a newer request.
+let publishSeq = 0;
+async function saveRun(run: Run) {
+  const ticket = ++publishSeq;
+  const seq = selectionSeq;
+  const n = await figma.getNodeByIdAsync(run.nodeId).catch(() => null);
+  if (ticket !== publishSeq) return;
+  const sel = lastSelection;
+  const stale = () => post({ type: 'run-result', id: run.id, error: 'Selection or results changed. Refresh and copy again.' });
+  if (seq !== selectionSeq || !n || run.fileKey !== fileInfo().fileKey || run.v !== 1 ||
+      !run.prompt.startsWith('[ds-loop v1 · ' + run.kind + ']\n')) return stale();
+  if (n.type === 'COMPONENT' || n.type === 'COMPONENT_SET') {
+    if (n.remote || sel.kind !== 'component' ||
+        (run.kind === 'code' ? sel.draftOf?.nodeId ?? sel.nodeId : sel.nodeId) !== n.id) return stale();
+    const info = passportInfo(n);
+    if ((info.passport?.revision ?? '') !== run.revision || info.pendingAt ||
+        (info.passportError && !(info.invalidInspection && run.kind === 'audit'))) return stale();
+  } else if (run.kind !== 'plan' || run.revision !== '' ||
+      !(n.id === figma.currentPage.id || (sel.kind === 'place' && n.id === sel.nodeId))) return stale();
+
+  const previous = parseStored(n.getSharedPluginData(NAMESPACE, Keys.run)) as { v?: number } | undefined;
+  if (previous?.v && previous.v > 1) {
+    post({ type: 'run-result', id: run.id, error: 'Update DS Loop to use this newer request.' });
+    return;
+  }
+  const data = JSON.stringify(run);
+  try {
+    if (!fitsEntry(Keys.run, data)) throw Error('Request exceeds 100 kB.');
+    n.setSharedPluginData(NAMESPACE, Keys.run, data);
+    if (n.getSharedPluginData(NAMESPACE, Keys.run) !== data) throw Error('Could not confirm the request.');
+    post({ type: 'run-result', id: run.id });
+  } catch (err) {
+    post({ type: 'run-result', id: run.id, fallback: true, error: String(err) });
+  }
+}
+
 // Keep the review anchored while the designer inspects another layer.
 let evidence: {anchor: Anchor; nodeId:string; page:{id:string;name:string}} | undefined;
 let navigating=false;
-async function describeSelection(): Promise<SelectionInfo> {
+async function describeSelection(seq: number): Promise<SelectionInfo> {
   const selected=figma.currentPage.selection;
   if(evidence && (selected.length!==1 || selected[0]?.id!==evidence.nodeId || evidence.anchor.removed)) evidence=undefined;
   const selection=evidence ? [evidence.anchor] : selected;
@@ -171,7 +229,7 @@ async function describeSelection(): Promise<SelectionInfo> {
   return {
     kind: 'component',
     nodeId: only.id,
-    ...passportInfo(only),
+    ...(seq === selectionSeq ? importPending(only) : passportInfo(only)),
     remote: !!only.remote,
     legacyStates: validStates(legacy) ? legacy : undefined,
     name: only.name,
@@ -186,7 +244,7 @@ async function describeSelection(): Promise<SelectionInfo> {
     // A component built new from the base (sourceNodeId "") is the designer's own from now on.
     // A v2 record on the component itself (sourceNodeId = its own id) is not a v2: findDraft reports "same".
     draftOf: draftSource
-      ? { product: auditedProduct(sourceInfo?.passport),
+      ? { revision: sourceInfo?.passport?.revision, product: auditedProduct(sourceInfo?.passport),
           unavailable: !sourceInfo || !!sourceInfo.passportError || !!sourceInfo.pendingAt,
           nodeId: draftSource.sourceNodeId, name: draftSource.sourceName || 'the component', request: sourceRequest }
       : undefined,
@@ -203,8 +261,8 @@ async function boardAround(node: SceneNode): Promise<SelectionInfo | undefined> 
       const draft = readDraftRecord(v2?.getSharedPluginData(NAMESPACE, Keys.draft) ?? '');
       const sourceNodeId = board.sourceNodeId || draft?.sourceNodeId || '';
       const source = sourceNodeId === '' ? null : await figma.getNodeByIdAsync(sourceNodeId);
-      const sourceName = draft?.sourceName || source?.name || 'the component';
-      return { kind: 'board', nodeId: n.id, name: n.name, sourceNodeId, sourceName };
+      const sourceName = draft?.sourceName || source?.name || v2?.name || 'the component';
+      return { kind: 'board', nodeId: n.id, name: n.name, sourceNodeId: sourceNodeId || (draft ? board.draftNodeId : ''), sourceName };
     }
     n = n.parent;
   }
@@ -284,6 +342,7 @@ async function sendDraft(selection: SelectionInfo) {
   const v2Summary = lookup.kind === 'found' ? await summaryOf(lookup.nodeId) : undefined;
   const legacy = lookup.kind === 'found' ? await figma.getNodeByIdAsync(lookup.nodeId) : undefined;
   const states = parseStored(legacy?.getSharedPluginData(NAMESPACE, Keys.states) ?? '') as States;
+  if (selection !== lastSelection) return;
   post({
     type: 'draft',
     sourceNodeId,
@@ -389,7 +448,7 @@ async function sendSelection() {
     return;
   }
   const seq = ++selectionSeq;
-  const selection = await describeSelection();
+  const selection = await describeSelection(seq);
   if (seq !== selectionSeq) return;
   lastSelection = selection;
   sendProfileIfChanged();
@@ -408,25 +467,56 @@ function sendProfileIfChanged() {
 
 figma.on('selectionchange', () => void sendSelection());
 
-// The agent writes the draft while the plugin is open (a remote change): look
-// again shortly after the page changes, while a component is selected.
-let nodeTimer: ReturnType<typeof setTimeout> | undefined;
-const onNodeChange = () => {
-  if (lastSelection.kind !== 'component' && lastSelection.kind !== 'board') return;
-  if (nodeTimer !== undefined) clearTimeout(nodeTimer);
-  nodeTimer = setTimeout(() => {
-    nodeTimer = undefined;
-    void sendDraft(lastSelection);
+const resultKeys = new Set<string>([Keys.inspection, Keys.run, Keys.passport, Keys.draft, Keys.board]);
+let draftTimer: ReturnType<typeof setTimeout> | undefined;
+function onNodeChange(changes: readonly NodeChange[]) {
+  const sel = lastSelection;
+  if (!changes.length || (sel.kind !== 'component' && sel.kind !== 'board')) return;
+  const watched = new Set(figma.currentPage.selection.map(n => n.id));
+  watched.add(sel.nodeId);
+  const anchor = sel.kind === 'board' ? sel.sourceNodeId : sel.draftOf?.nodeId;
+  if (anchor) watched.add(anchor);
+  const refresh = changes.some(change => {
+    if (watched.has(change.id)) return true;
+    // Figma reports pluginData, without the namespace or individual key.
+    if (change.type === 'DELETE' || change.node.removed ||
+        (change.type === 'PROPERTY_CHANGE' && !change.properties.includes('pluginData'))) return false;
+    return change.node.getSharedPluginDataKeys(NAMESPACE).some(key => resultKeys.has(key));
+  });
+  if (draftTimer !== undefined) clearTimeout(draftTimer);
+  if (refresh) {
+    draftTimer = undefined;
+    void sendSelection();
+    return;
+  }
+  // Keep coalescing unrelated edits for the layout and draft scan only.
+  draftTimer = setTimeout(() => {
+    draftTimer = undefined;
+    if (lastSelection === sel && !picking && !navigating) void sendDraft(sel);
   }, 700);
-};
-let watchedPage: PageNode = figma.currentPage;
-watchedPage.on('nodechange', onNodeChange);
+}
+
+// Dynamic-page manifests require loadAllPagesAsync before documentchange.
+// Keep the page listener active until registration succeeds, including offline.
+let watchedPage: PageNode | undefined = figma.currentPage;
+const pageChanges = (event: NodeChangeEvent) => onNodeChange(event.nodeChanges);
+watchedPage.on('nodechange', pageChanges);
 figma.on('currentpagechange', () => {
-  watchedPage.off('nodechange', onNodeChange);
-  watchedPage = figma.currentPage;
-  watchedPage.on('nodechange', onNodeChange);
+  if (watchedPage) {
+    watchedPage.off('nodechange', pageChanges);
+    watchedPage = figma.currentPage;
+    watchedPage.on('nodechange', pageChanges);
+  }
   void sendSelection();
 });
+void figma.loadAllPagesAsync().then(() => {
+  figma.on('documentchange', event => {
+    onNodeChange(event.documentChanges.filter((c): c is NodeChange =>
+      c.type === 'CREATE' || c.type === 'DELETE' || c.type === 'PROPERTY_CHANGE'));
+  });
+  watchedPage?.off('nodechange', pageChanges);
+  watchedPage = undefined;
+}).catch(() => { /* Continue watching the current page. */ });
 
 /** Go to the node's page, select it and zoom to it. */
 async function showNode(node: SceneNode) {
@@ -442,6 +532,13 @@ async function showNode(node: SceneNode) {
 let comparisonSeq = 0;
 figma.ui.onmessage = async (msg: UiToMain) => {
   switch (msg.type) {
+    case 'protect-review':
+      if (msg.dirty) editing.add(msg.nodeId);
+      else editing.delete(msg.nodeId);
+      return;
+    case 'save-run':
+      await saveRun(msg.run);
+      return;
     case 'save-passport': {
       try {
         await savePassport(msg);
@@ -453,7 +550,12 @@ figma.ui.onmessage = async (msg: UiToMain) => {
       return;
     }
     case 'ready': {
-      const selection = await describeSelection();
+      let seq = ++selectionSeq;
+      let selection = await describeSelection(seq);
+      while (seq !== selectionSeq) {
+        seq = selectionSeq;
+        selection = await describeSelection(seq);
+      }
       lastSelection = selection;
       sentProfile = figma.root.getSharedPluginData(NAMESPACE, Keys.profile);
       post({ type: 'init', profile: readProfile(), selection, fileName: figma.root.name, file: fileInfo() });
@@ -476,7 +578,11 @@ figma.ui.onmessage = async (msg: UiToMain) => {
     case 'save-request': {
       const node = await figma.getNodeByIdAsync(msg.nodeId);
       if (node !== null && (node.type === 'COMPONENT_SET' || node.type === 'COMPONENT')) {
-        node.setSharedPluginData(NAMESPACE, Keys.request, JSON.stringify(msg.record));
+        try {
+          node.setSharedPluginData(NAMESPACE, Keys.request, JSON.stringify(msg.record));
+        } catch {
+          figma.notify('Could not save the brief in Figma.', { error: true });
+        }
       }
       return;
     }

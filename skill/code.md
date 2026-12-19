@@ -1,5 +1,10 @@
 # Code — `[ds-loop v1 · code]`
 
+Resolve a short run via SKILL.md first. The anchor is the source, even
+when the designer copied from the v2. Recheck readRun before repository
+writes and before updating states. Stop and request a fresh prompt on
+mismatch.
+
 Write the v2 as code on the project's base, a Storybook page that points at
 the v2 in Figma with an "In context" section of five real places, put
 Figma and Storybook side by side, and leave a Code Connect template for the

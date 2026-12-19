@@ -114,10 +114,11 @@ test('bundle imports inspection on original without setup or v2, persists review
   tag.setSharedPluginData('ds_loop', 'inspection', JSON.stringify(i));
   const first = openPlugin(w, i.fileKey);
   await first.send({ type: 'ready' });
-  assert.equal((first.posted[0]!.selection as { pendingAt: string }).pendingAt, i.at);
+  assert.equal((first.posted[0]!.selection as { passport: { inspection: { at: string } } }).passport.inspection.at, i.at);
   const save = { type: 'save-passport', nodeId: tag.id, revision: '', decisions: [] };
-  await first.send({ ...save, importAt: i.at });
+  await first.send({ type: 'refresh' });
   const read = () => readPassport(tag.getSharedPluginData('ds_loop', 'passport'))!;
+  assert.equal(read().history.length, 1);
   const revision = read().revision;
   assert.equal(tag.getSharedPluginData('ds_loop', 'inspection'), '');
   await first.send({ ...save, revision, decisions });
@@ -339,4 +340,58 @@ test('legacy citations focus only layers belonging to the reviewed components', 
   };
   assert.equal(last.nodeId, anchor.id);
   assert.equal(last.evidenceNode, child.id);
+});
+
+test('reselect imports once, protects unsaved decisions, supports manual import and keeps failed writes pending', async () => {
+  const w = world(), i = sample();
+  const tag = add(w, node(i.nodeId, 'COMPONENT_SET', 'Tag', w.page));
+  const p = openPlugin(w, i.fileKey);
+  await p.send({ type: 'ready' });
+  const incoming = () => tag.getSharedPluginData('ds_loop', 'inspection');
+  const current = () => readPassport(tag.getSharedPluginData('ds_loop', 'passport'))!;
+  tag.setSharedPluginData('ds_loop', 'inspection', JSON.stringify(i));
+  await p.select(tag);
+  assert.equal(current().history.length, 1);
+  assert.equal(incoming(), '');
+  const revision = current().revision;
+  const next = JSON.stringify({ ...i, basedOn: revision });
+  await p.send({ type: 'protect-review', nodeId: tag.id, dirty: true });
+  tag.setSharedPluginData('ds_loop', 'inspection', next);
+  await p.select(tag);
+  assert.equal(incoming(), next);
+  assert.equal(current().revision, revision);
+  await p.send({ type: 'save-passport', nodeId: tag.id, revision, importAt: i.at, decisions: [] });
+  assert.equal(incoming(), '');
+  assert.equal(current().history.length, 2);
+  await p.send({ type: 'protect-review', nodeId: tag.id, dirty: false });
+  const last = JSON.stringify({ ...i, basedOn: current().revision });
+  tag.setSharedPluginData('ds_loop', 'inspection', last);
+  const write = tag.setSharedPluginData;
+  tag.setSharedPluginData = () => { throw Error('No space'); };
+  await p.select(tag);
+  assert.equal(incoming(), last);
+  assert.equal(current().history.length, 2);
+  tag.setSharedPluginData = write;
+  await p.send({ type: 'refresh' });
+  assert.equal(incoming(), '');
+  assert.equal(current().history.length, 3);
+  tag.setSharedPluginData('ds_loop', 'inspection', next);
+  await p.select(tag);
+  assert.equal(incoming(), next);
+  assert.equal(current().history.length, 3);
+});
+
+test('auto-import refuses foreign, invalid, remote and oversized inspections', async () => {
+  const w = world(), i = sample();
+  const tag = add(w, node(i.nodeId, 'COMPONENT_SET', 'Tag', w.page));
+  w.page.selection = [tag];
+  for (const result of [{ ...i, nodeId: '4:1' }, { ...i, fileKey: 'Another' }, { ...i, v: 2 },
+    { ...i, context: '😀'.repeat(25000) }, i]) {
+    Object.assign(tag, { remote: result === i });
+    const raw = JSON.stringify(result);
+    tag.setSharedPluginData('ds_loop', 'inspection', raw);
+    await openPlugin(w, i.fileKey).send({ type: 'ready' });
+    assert.equal(tag.getSharedPluginData('ds_loop', 'passport'), '');
+    assert.equal(tag.getSharedPluginData('ds_loop', 'inspection'), raw);
+  }
 });
