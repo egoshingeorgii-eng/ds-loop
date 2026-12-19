@@ -50,6 +50,18 @@ export interface Target {
   connect: string;
   states: States;
 }
+type TokenLiteral = string | number | { r: number; g: number; b: number; a?: number };
+type TokenEdit = { id: string; collectionId: string } & (
+  | { kind: 'value'; modeId: string; before: TokenLiteral; after: TokenLiteral }
+  | { kind: 'rename'; before: string; after: string }
+);
+interface TokenFinding {
+  reason: 'missing-code' | 'missing-figma' | 'value' | 'name' | 'unchecked' | 'match';
+  figma?: string;
+  code?: string;
+  mode?: string;
+  edit?: TokenEdit;
+}
 export interface Finding {
   id: string;
   target: string;
@@ -69,6 +81,7 @@ export interface Finding {
   requires?: string[];
   scope?: string;
   scopeFingerprint?: string;
+  token?: TokenFinding;
 }
 export interface Inspection {
   v: 1;
@@ -144,6 +157,22 @@ export function validStates(s: States): boolean {
   );
 }
 
+function validTokenFinding(r: Finding) {
+  const t = r.token;
+  if (t === undefined) return true;
+  if (!t || r.area !== 'Tokens' || !['missing-code', 'missing-figma', 'value', 'name', 'unchecked', 'match'].includes(t.reason) ||
+    r.status !== (t.reason === 'match' ? 'match' : t.reason === 'unchecked' ? 'unchecked' : 'difference') ||
+    (t.figma === undefined ? t.code === undefined : !filled(t.figma)) ||
+    (t.code !== undefined && !filled(t.code)) || (t.mode !== undefined && !str(t.mode))) return false;
+  const e = t.edit;
+  if (e === undefined) return r.edit === undefined;
+  if (!e || r.edit !== 'update' || !filled(e.id) || !filled(e.collectionId) || !t.figma || !t.code) return false;
+  if (e.kind === 'rename') return t.reason === 'name' && filled(e.before) && filled(e.after);
+  const literal = (v: TokenLiteral) => str(v) || (typeof v === 'number' ? Number.isFinite(v) :
+    !!v && [v.r, v.g, v.b, v.a ?? 1].every((x) => typeof x === 'number' && x >= 0 && x <= 1));
+  return e.kind === 'value' && t.reason === 'value' && filled(e.modeId) && literal(e.before) && literal(e.after);
+}
+
 export function validInspection(i: Inspection): boolean {
   if (
     !(
@@ -201,6 +230,7 @@ export function validInspection(i: Inspection): boolean {
                 str(l.nodeId) &&
                 (l.fileKey === undefined || (str(l.fileKey) && /^[a-zA-Z0-9]+$/.test(l.fileKey)))
             ))) &&
+        validTokenFinding(r) &&
         filled(r.ref) &&
         filled(r.figma) &&
         filled(r.code) &&
@@ -273,6 +303,7 @@ function signature(i: Inspection, r: Finding) {
     r.options,
     r.requires,
     r.scope,
+    r.token,
   ]);
 }
 export function mergeInspection(previous: Passport | undefined, i: Inspection, revision: string): Passport {
@@ -391,6 +422,7 @@ export function passportPrompt(mode: Mode, fileKey: string, nodeId: string, cont
             parent: t.parentId,
             edit: r.edit,
             scope: r.scope,
+            tokenEdit: r.token?.edit,
             proposal: r.proposal,
             option: d.option,
             reason: d.reason,
@@ -412,6 +444,7 @@ export function passportPrompt(mode: Mode, fileKey: string, nodeId: string, cont
     'Verify the selected Figma file and node against story references. Matching two Figma sets does not prove React parity.',
     'If passport access is blocked, still complete the repo audit. List missing evidence and never invent a revision or fingerprint.',
     'For each finding include display {title, figma, product, change?} in plain language. Include layers [{nodeId,label,fileKey?}] pointing to the exact inspected layers. Never guess IDs. Keep the original technical fields and refs complete.',
+    'For theme tokens, use the DTCG export and tools/tokens.mjs diff per passport.md. Preserve token row IDs and only include evidence relevant to this component.',
     'Write a short designer-facing impact for each difference. Describe what users see and the decision to make. Put technical details in evidence.',
     ...(mode === 'verify' && p
       ? [

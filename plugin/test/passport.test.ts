@@ -395,3 +395,68 @@ test('auto-import refuses foreign, invalid, remote and oversized inspections', a
     assert.equal(tag.getSharedPluginData('ds_loop', 'inspection'), raw);
   }
 });
+
+test('token findings use ordinary review decisions and sync only the approved local variable mode', async () => {
+  const w = world();
+  const tag = add(w, node('3:4', 'COMPONENT_SET', 'Tag', w.page));
+  const values = { light: 6, dark: 8 };
+  const v = {
+    id: 'VariableID:1:1', name: 'Radius/Small', resolvedType: 'FLOAT', variableCollectionId: 'VariableCollectionId:1:1',
+    valuesByMode: values,
+    setValueForMode(mode: keyof typeof values, value: number) { values[mode] = value; },
+  };
+  const collection = { id: v.variableCollectionId, modes: [{ modeId: 'light' }, { modeId: 'dark' }], variableIds: [v.id] };
+  const source = readFileSync(new URL('../../skill/passport-figma.js', import.meta.url), 'utf8');
+  const guard = runInNewContext(source + '; PassportGuard', {
+    figma: {
+      fileKey: 'DsLoopExample', getNodeByIdAsync: (id: string) => w.byId.get(id),
+      variables: {
+        getVariableByIdAsync: (id: string) => id === v.id ? v : null,
+        getVariableCollectionByIdAsync: (id: string) => id === collection.id ? collection : null,
+      },
+    },
+  });
+  const i = sample();
+  i.targets = i.targets.slice(0, 1);
+  i.targets[0]!.fingerprint = guard.fingerprint(tag);
+  const edit = { kind: 'value', id: v.id, collectionId: collection.id, modeId: 'dark', before: 8, after: 10 } as const;
+  i.rows = [{
+    id: 'token-test-value', target: 'tag', title: 'Radius in dark', area: 'Tokens', kind: 'css', figma: '8px',
+    code: '10px', ref: 'theme.css:3', status: 'difference', edit: 'update', proposal: 'Update dark mode',
+    token: { reason: 'value', figma: 'Radius.Small', code: 'radius-small', mode: 'dark', edit },
+  }, {
+    id: 'token-test-missing', target: 'tag', title: 'Missing in code', area: 'Tokens', kind: 'css', figma: '4px',
+    code: 'Missing', ref: 'Figma Radius/Extra', status: 'difference', token: { reason: 'missing-code', figma: 'Radius.Extra' },
+  }];
+  const p = review(mergeInspection(undefined, i, '1'), [
+    { id: 'token-test-value', choice: 'apply', option: '', reason: '' },
+    { id: 'token-test-missing', choice: 'keep', option: '', reason: 'Used in another theme' },
+  ], '2');
+  assert.ok(validInspection(i));
+  assert.ok(readPassport(JSON.stringify(p)));
+  tag.setSharedPluginData('ds_loop', 'passport', JSON.stringify(p));
+  const approved = JSON.parse(passportPrompt('sync', i.fileKey, i.nodeId, '', p).split('allowlist) ')[1]!.split('\n')[0]!);
+  assert.deepEqual(approved[0].tokenEdit, edit);
+  await assert.rejects(guard.preflight(tag, '2', i.commit, [{ ...approved[0], tokenEdit: { ...edit, after: 11 } }]), /Approval/);
+  const work = await guard.preflight(tag, '2', i.commit, approved);
+  values.dark = 9;
+  await assert.rejects(guard.applyTokens(work), /changed/);
+  values.dark = 8;
+  assert.deepEqual(Array.from(await guard.applyTokens(work)), [v.id]);
+  assert.deepEqual(values, { light: 6, dark: 10 });
+  await assert.rejects(guard.preflight(tag, '2', i.commit, approved), /changed/);
+  const next = structuredClone(i);
+  next.mode = 'verify';
+  next.basedOn = '2';
+  next.checks = ['Dark radius verified'];
+  const row = next.rows[0]!;
+  row.figma = row.code;
+  row.status = 'match';
+  delete row.edit;
+  delete row.proposal;
+  delete row.token!.edit;
+  row.token!.reason = 'match';
+  const merged = mergeInspection(p, next, '3');
+  assert.deepEqual(merged.history[0]!.resolved, ['Radius in dark']);
+  assert.deepEqual(merged.decisions, [p.decisions[1]]);
+});

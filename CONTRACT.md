@@ -815,3 +815,38 @@ The UI uses impact for a short summary. The full figma, code, proposal, ref
 and approved decisions remain authoritative. Each layer requires nodeId and
 label. Omitted fileKey means the anchor file. External links use a separate
 fileKey and never resolve against local node IDs. Layer links grant no edits.
+
+## 6a. DTCG token evidence and cache
+
+Added to v1. The cache uses the [DTCG Format and Resolver modules 2025.10](https://www.designtokens.org/TR/2025.10/).
+The agent saves exports as `.cache/figma-tokens-<fileKey>.json` and
+`.cache/code-tokens-<fileKey>.json` in the DS Loop checkout. These exports
+are local artifacts independent of the shared plugin data keys above. Every
+Figma collection mode has its own Resolver context where applicable. The
+`dev.ds-loop` extension carries source names, IDs and values that the
+standard cannot represent. It is optional for other DTCG readers.
+
+`tools/tokens.mjs map` derives `tokens-<fileKey>.json` from the two DTCG
+exports. It writes the existing `classes` object mapping utility class names
+to Figma token or style names. An existing optional `board` object is
+preserved. Gather still reads older class maps.
+
+`tools/tokens.mjs diff` emits ordinary inspection rows in the Tokens area.
+These rows may have an additional `token` object containing `reason`
+(`missing-code`, `missing-figma`, `value`, `name`, `unchecked` or `match`),
+the available `figma` and `code` token paths, and an optional `mode`. An
+empty mode denotes the default resolution. Scope each row to a target with
+verified component evidence. Reuse its ID on a subsequent check, including
+when the difference becomes a match.
+
+For an actionable local variable finding, `edit: "update"` may also update
+the referenced variable in place. The optional `token.edit` object describes
+that precise operation. It contains `kind: "value"` or `"rename"`, the
+variable `id`, `collectionId`, and `before` and `after`. A value edit also
+requires `modeId`. Names and string values use strings, FLOAT values use
+numbers, and COLOR values use Figma RGB(A) objects. The sync allowlist carries
+the same object as `tokenEdit`. Preflight checks the saved approval, local
+collection, exact mode and current value or name. Token writes use
+`PassportGuard.applyTokens` with the approved work. A row without an approved
+Figma operation can still be kept or skipped. The two full token files stay
+in the cache, while the component passport stores just its compact findings.

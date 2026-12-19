@@ -80,8 +80,61 @@ Use **Create** to start a new component from the configured base library.
 | --- | --- |
 | [`plugin/`](plugin/) | The Figma plugin (TypeScript, no framework). Detects the base library, reads its parts and props, builds the plan and code prompts, finds the v2 and its board. Detailed doc: [`plugin/README.md`](plugin/README.md). |
 | [`skill/`](skill/) | The agent skill (`SKILL.md` plus one file per half). Tells the agent how to read sources, draw in Figma through the Figma MCP, write the code and the Storybook page. |
-| [`tools/`](tools/) | `gather.mjs` collects versions, base sources, the product's current component and a usage census into one digest, so a plan run makes a single shell call. `build-helpers.mjs` bundles the Figma drawing helpers. `code-connect.mjs` finds the product's Code Connect files and drafts and checks a `.figma.ts` from the mapping table. `api-surface.mjs` lists a component file's public API (exports, props, refs) and diffs it against a git ref, for **Update existing**. Tests: `node --test tools/*.test.mjs`. |
+| [`tools/`](tools/) | `gather.mjs` collects versions, base sources, the product's current component and a usage census into one digest, so a plan run makes a single shell call. `build-helpers.mjs` bundles the Figma drawing helpers. `code-connect.mjs` finds the product's Code Connect files and drafts and checks a `.figma.ts` from the mapping table. `api-surface.mjs` lists a component file's public API (exports, props, refs) and diffs it against a git ref, for **Update existing**. `tokens.mjs` handles DTCG theme export, import, diff and class mapping. Tests: `node --test tools/*.test.mjs`. |
 | [`CONTRACT.md`](CONTRACT.md) | The data both sides read and write in the Figma file (shared plugin data): the product profile, the request, the v2, the mapping table, the board. Versioned, additive changes only. |
+
+## Theme tokens
+
+DS Loop uses the stable [DTCG 2025.10 Format and Resolver modules](https://www.designtokens.org/TR/2025.10/)
+to compare the product theme with local Figma variables and styles.
+Each Figma collection retains its modes. Comparison checks the default
+resolution and each named mode with the same name on the other side,
+using the default where that mode is absent. Local aliases resolve inside
+each mode. Figma-only properties such as grids and booleans are preserved
+in a DTCG extension and appear as unchecked when a comparison needs a
+standard value.
+
+1. Set `DS_LOOP` to the path of this repo and `FIGMA_FILE_KEY` to the DS
+   file key. From the product repo, import the theme you want to compare.
+
+   ```sh
+   node "$DS_LOOP/tools/tokens.mjs" import src/theme.css --ref HEAD --file "$FIGMA_FILE_KEY"
+   ```
+
+   Pass CSS files in theme order. The importer reads global custom
+   properties, Tailwind v4 `@theme`, light/dark selectors, named
+   `data-theme` or `data-mode` selectors, and color-scheme media blocks.
+   It also accepts a static Tailwind JS/TS configuration (with TypeScript from
+   `npm ci` in `plugin/`), a JSON theme, Style Dictionary JSON or DTCG
+   Format/Resolver JSON. Pass `--format tailwind` for a standalone Tailwind
+   theme object. For dynamic Tailwind themes, supply the resolved theme
+   as JSON. Pass `--root-px` to import, diff and map if the product's rem
+   basis differs from 16px. Use `--ref SHA` for the version audited in Passport.
+2. In the DS file, run `H.dtcgInventory(kind, offset, limit)` for each of
+   `variable`, `paint`, `text`, `effect`, `grid` and `motion`, following
+   `next` until the inventory is complete. Run `H.exportDtcg(kind, ids)`
+   with batches of those IDs through `use_figma`. To generate a standalone
+   script, use `tokens.mjs figma-script inventory variable` or
+   `tokens.mjs figma-script batch variable ID...`. When a response contains
+   `split: true`, request a smaller page or batch. Save pages and batch JSON
+   in `.cache/`. Merge the batches with
+   `tokens.mjs figma-cache --file KEY --inventory INVENTORY_JSON BATCH_JSON...`,
+   repeating `--inventory` for each page to check completeness. The full
+   export is saved locally, including exports larger than 100 KB.
+3. Compare and generate the class map.
+
+   ```sh
+   node "$DS_LOOP/tools/tokens.mjs" diff --file "$FIGMA_FILE_KEY" --target card
+   node "$DS_LOOP/tools/tokens.mjs" map --file "$FIGMA_FILE_KEY"
+   ```
+
+   The diff lists tokens missing on either side, values that differ by mode,
+   and unique same-value pairs with different names. Passport imports
+   component-relevant rows with stable IDs for review. **Include in sync**
+   applies supported, approved local variable edits in Figma. **Keep** and
+   **Skip** record the designer's decisions. The generated
+   `tokens-<fileKey>.json` maps utilities to Figma names for
+   `gather.mjs --file`. Existing maps are still readable.
 
 ## Try it
 
@@ -229,6 +282,7 @@ DS Loop has no server, no analytics and no telemetry. What goes where:
 | A `package.json` you drop | Read in the plugin, never uploaded | A pasted GitHub link is fetched from `raw.githubusercontent.com` without credentials, so only public files work |
 | Latest full prompt | Shared Figma data on the source or Create destination | Visible to file editors and other plugins. The clipboard normally contains only a run ID and link. |
 | `tools/gather.mjs` output: your component's source, usage census, fetched sources | `.cache/` in this repo (git-ignored) | No |
+| DTCG exports, intermediate batches and generated class maps | `.cache/` in this repo (git-ignored) | Local files. Passport stores the component findings. |
 | Screenshots, Storybook builds | `$TMPDIR` and `.scratch/` in the product repo, `skill/test-run/` here (git-ignored) | No |
 | `skill/local.md`: your paths, commands, file keys | This repo, git-ignored | No |
 

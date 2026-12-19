@@ -147,6 +147,20 @@
       (r) => filled(r.state) && ["state", "keyboard", "content"].includes(r.kind) && ["base", "apg", "repo", "figma"].includes(r.source) && filled(r.ref) && cell(r.figma) && (r.figma.status !== "ok" || filled(r.figma.property) || filled(r.figma.layer)) && (r.code === void 0 || cell(r.code)) && (r.storybook === void 0 || cell(r.storybook))
     ) && s.questions.every((q) => filled(q.text) && strings(q.rows) && q.rows.every((id) => s.rows.some((r) => r.id === id)));
   }
+  function validTokenFinding(r) {
+    const t = r.token;
+    if (t === void 0) return true;
+    if (!t || r.area !== "Tokens" || !["missing-code", "missing-figma", "value", "name", "unchecked", "match"].includes(t.reason) || r.status !== (t.reason === "match" ? "match" : t.reason === "unchecked" ? "unchecked" : "difference") || (t.figma === void 0 ? t.code === void 0 : !filled(t.figma)) || t.code !== void 0 && !filled(t.code) || t.mode !== void 0 && !str(t.mode)) return false;
+    const e = t.edit;
+    if (e === void 0) return r.edit === void 0;
+    if (!e || r.edit !== "update" || !filled(e.id) || !filled(e.collectionId) || !t.figma || !t.code) return false;
+    if (e.kind === "rename") return t.reason === "name" && filled(e.before) && filled(e.after);
+    const literal = (v) => {
+      var _a;
+      return str(v) || (typeof v === "number" ? Number.isFinite(v) : !!v && [v.r, v.g, v.b, (_a = v.a) != null ? _a : 1].every((x) => typeof x === "number" && x >= 0 && x <= 1));
+    };
+    return e.kind === "value" && t.reason === "value" && filled(e.modeId) && literal(e.before) && literal(e.after);
+  }
   function validInspection(i) {
     var _a;
     if (!((i == null ? void 0 : i.v) === 1 && filled(i.fileKey) && node(i.nodeId) && str(i.basedOn) && ["audit", "sync", "verify"].includes(i.mode) && date(i.at) && sha(i.commit) && str(i.context) && strings(i.checks) && (i.mode === "audit" || i.checks.length > 0) && ids(i.targets) && ((_a = i.targets[0]) == null ? void 0 : _a.nodeId) === i.nodeId && ids(i.rows) && i.rows.length > 0))
@@ -157,7 +171,7 @@
       const t = i.targets.find((t2) => t2.id === r.target);
       return t && areas.includes(r.area) && kinds.includes(r.kind) && filled(r.title) && (r.impact === void 0 || filled(r.impact)) && (r.display === void 0 || r.display && filled(r.display.title) && filled(r.display.figma) && filled(r.display.product) && (r.display.change === void 0 || filled(r.display.change))) && (r.layers === void 0 || Array.isArray(r.layers) && r.layers.every(
         (l) => filled(l == null ? void 0 : l.label) && /^(?:I)?\d+:\d+(?:;\d+:\d+)*$/.test(l.nodeId) && str(l.nodeId) && (l.fileKey === void 0 || str(l.fileKey) && /^[a-zA-Z0-9]+$/.test(l.fileKey))
-      )) && filled(r.ref) && filled(r.figma) && filled(r.code) && ["match", "difference", "unchecked"].includes(r.status) && (r.status !== "match" || ![r.figma, r.code, r.ref].some((x) => /^(?:unchecked|unknown|not checked|—|\?)$/i.test(x.trim()))) && (r.edit !== "docs" || r.area === "Documentation") && (r.scope === void 0 || r.edit === "docs" && node(r.scope) && filled(r.scopeFingerprint)) && (r.proposal === void 0 || filled(r.proposal)) && (r.edit === void 0 || r.status === "difference" && filled(r.proposal) && (r.edit === "create" ? !t.nodeId : r.edit === "docs" || r.edit === "update" && !!t.nodeId)) && (r.options === void 0 || r.edit && strings(r.options) && r.options.length >= 2 && unique(r.options)) && (r.requires === void 0 || strings(r.requires) && r.requires.every((id) => id !== r.id && i.rows.some((x) => x.id === id && x.edit)));
+      )) && validTokenFinding(r) && filled(r.ref) && filled(r.figma) && filled(r.code) && ["match", "difference", "unchecked"].includes(r.status) && (r.status !== "match" || ![r.figma, r.code, r.ref].some((x) => /^(?:unchecked|unknown|not checked|—|\?)$/i.test(x.trim()))) && (r.edit !== "docs" || r.area === "Documentation") && (r.scope === void 0 || r.edit === "docs" && node(r.scope) && filled(r.scopeFingerprint)) && (r.proposal === void 0 || filled(r.proposal)) && (r.edit === void 0 || r.status === "difference" && filled(r.proposal) && (r.edit === "create" ? !t.nodeId : r.edit === "docs" || r.edit === "update" && !!t.nodeId)) && (r.options === void 0 || r.edit && strings(r.options) && r.options.length >= 2 && unique(r.options)) && (r.requires === void 0 || strings(r.requires) && r.requires.every((id) => id !== r.id && i.rows.some((x) => x.id === id && x.edit)));
     });
   }
   function validDecisions(ds) {
@@ -193,7 +207,8 @@
       r.proposal,
       r.options,
       r.requires,
-      r.scope
+      r.scope,
+      r.token
     ]);
   }
   function mergeInspection(previous, i, revision) {
