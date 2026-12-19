@@ -329,10 +329,13 @@ works (e.g. `apps/storybook/src/stories/Components/<Name>/`):
 Overlays (tooltip, popover, menu) render **open** in every story (controlled
 `open`), each in its own `Wrapper` with room on its `side`.
 
-After editing, follow [the Storybook MCP workflow](storybook-mcp.md) to
-collect affected stories with `stories-changed` and check them with `test-run`,
-including configured accessibility checks. Include the target's new and
-updated stories. Refresh these checks if a later fix changes their inputs.
+After editing, use `stories-changed` or the changed files to collect affected
+stories. Include the target's new and updated stories. Run the relevant
+stories and configured accessibility checks through MCP `test-run` or, if
+unavailable, the configured Vitest addon from the terminal. Use the project's
+scoped test command or the Storybook Vitest project and story filters from the
+[shared workflow](storybook-mcp.md#find-and-check-stories). Refresh the checks
+if a later fix changes their inputs.
 
 Done when every variant and extension is on a page, the page links to the
 v2, and five places (or all there are) are in context with app, file and
@@ -345,11 +348,15 @@ Use the final implementation and Storybook results for each `states` row
 
 - Set `code` to `ok` with the class, data attribute or base part in `ref`,
   or `gap` with the reason.
-- Set `storybook` to `ok` only when `test-run` passed for a story that
-  exercises the row. Include the story ID and block in `ref`. Use `gap` for
-  a confirmed missing or broken case and `n/a` when the row is inapplicable.
-  Omit `storybook` when the runtime result is unknown, including source-only
-  coverage. List those cases separately as source-only in the report.
+- Set `storybook` to `ok` only when a story that exercises the row passed
+  MCP `test-run` or the fallback Vitest CLI run. Include the story ID, block
+  and method (`mcp test-run` or `vitest cli`) in `ref`. Use `gap` for a
+  confirmed missing or broken case and `n/a` when the row is inapplicable.
+  Omit `storybook` for unknown runtime results and list source-only evidence
+  separately in the report.
+- If neither MCP `test-run` nor the Vitest addon is available, omit the
+  Storybook cells. Report why `verified` is unavailable for this project and
+  give the [setup commands](storybook-mcp.md#find-and-check-stories).
 - Keep stable rows and add newly discovered states with their `source` and
   `ref`. Set `codeFrom` to `repo:<the new file>`.
 
@@ -360,9 +367,17 @@ after that commit. One `use_figma` (prelude first) sets the record with
 `H.set(v2, 'states', record)` and refreshes only the board's card with
 `H.board({ node: board, keep: true, cards: [H.statesCard(record)] })` — then
 `H.readback(v2Id)` must stay `ok` with `states` a number. Report how many
-rows are covered in code and passed `test-run`, with gaps and unchecked rows.
+rows are covered in code, how many passed story tests, and which have gaps
+or remain unchecked.
 
 ## 6. Screenshots — Figma and Storybook side by side
+
+**Storybook dev server.** Never run `storybook dev` except to connect MCP in
+Code when the addon is configured and an existing server cannot be reused.
+Use only the project's existing Storybook command with dependencies already
+installed. Record the actual port and PID in the report. Stop the server you
+started and confirm it exited before reporting, including on errors. Use the
+static build for screenshots and the fallback build check.
 
 Build Storybook statically (in the background, ~1–2 min) for screenshots
 with or without MCP. This is also the fallback build check. Shoot with
@@ -397,9 +412,7 @@ wrapping, arrow side, the extension's place) — the pair, not the two inputs
 separately. A difference is fixed now (rebuild and re-shoot that group once)
 or a `<NAME>_GAPS` line and a report line.
 
-Done when every group has a pair and you looked at each. Stop any temporary
-Storybook dev server you started for MCP after the final test run, before
-reporting.
+Done when every group has a pair and you looked at each.
 
 ## 7. Format, lint, types — once each
 
@@ -583,8 +596,11 @@ One short message, in the designer's language:
 The **Code Connect** line (step 8) is in the report too — "Code Connect: off
 in the plugin" when the prompt says so.
 
-Include the **Storybook MCP** status line, the story test and accessibility
-results or fallback build result, and any source-only state evidence.
+Include the **Storybook MCP** status line, the story test method and results,
+and any accessibility or source-only state evidence. If runtime checks
+were unavailable, include the fallback build result and the reason §5a
+left `verified` unset. Include the port and PID if you started a dev server
+under §6.
 
 Then ask for the next step: commit on this branch (with OK), change
 something, or swap an in-context place.

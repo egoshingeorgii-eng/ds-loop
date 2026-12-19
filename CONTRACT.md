@@ -327,28 +327,32 @@ been checked on the committed code.
                                      // "base" | "apg" | "figma" | "repo"
       "ref": "hover:bg-accent on SelectTrigger", // the evidence: base part / prop, APG rule, Figma property, class
       "figma": { "status": "ok", "property": "State", "value": "Hover" },
-      "code":  { "status": "ok", "ref": "hover:bg-accent" }
+      "code":  { "status": "ok", "ref": "hover:bg-accent" },
+      "storybook": { "status": "ok", "ref": "components-select--hover · Hover · vitest cli" }
     },
     {
       "id": "s2", "state": "invalid", "kind": "state", "source": "base", "ref": "Field.Root invalid",
       "figma": { "status": "gap", "q": "q1" },
-      "code":  { "status": "gap" }
+      "code":  { "status": "gap" },
+      "storybook": { "status": "gap", "ref": "No story exercises invalid state" }
     },
     {
       "id": "s3", "state": "long text", "kind": "content", "source": "repo", "ref": "truncate on SelectValue",
       "figma": { "status": "ok", "layer": "Trigger/Value", "ref": "one line, truncates" },
-      "code":  { "status": "ok", "ref": "truncate" }
+      "code":  { "status": "ok", "ref": "truncate" },
+      "storybook": { "status": "ok", "ref": "components-select--long-text · Long text · vitest cli" }
     },
     {
       "id": "s4", "state": "typeahead", "kind": "keyboard", "source": "apg", "ref": "APG listbox: type-ahead",
       "figma": { "status": "n/a", "ref": "behaviour" },
       "code":  { "status": "ok", "ref": "Select.Root (base)" },
-      "storybook": { "status": "ok", "ref": "components-select--examples · 4 · Keyboard" } // test-run passed
+      "storybook": { "status": "ok", "ref": "components-select--examples · 4 · Keyboard · vitest cli" }
     }
   ],
   "questions": [                     // gaps the product's own conventions cannot settle
     { "id": "q1", "rows": ["s2"], "text": "Invalid: red border only, or border and a message below? → border and message" }
-  ]
+  ],
+  "verified": { "commit": "a1b2c3d", "at": "2026-12-08T12:00:00.000Z" } // written by the code run only
 }
 ```
 
@@ -373,16 +377,20 @@ been checked on the committed code.
 - `code`: in a plan run, from the component in `codeFrom` (the states its
   classes style — gather's "states styled" line — and its props); in a code
   run, from the file written.
-- `storybook`: `ok` requires a passing Storybook MCP `test-run` for a story
-  that exercises the row. Include the story ID and block in `ref`. Use `gap`
-  for confirmed missing or broken coverage and `n/a` for inapplicable rows.
-  Omit the cell when the runtime result is unknown. Record source-only
-  evidence in the run report or Passport `checks`.
+- `storybook`: `ok` requires a passing story that exercises the row from
+  MCP `test-run` or, when that tool is unavailable, the configured Vitest
+  addon run from the terminal. Include the story ID, block and method
+  (`mcp test-run` or `vitest cli`) in `ref`. Use `gap` for confirmed missing
+  or broken coverage and `n/a` for inapplicable rows. Omit the cell when the
+  runtime result is unknown, including when neither runner is available.
+  Record source-only evidence in the run report or Passport `checks`.
 - `questions`: short, answerable in a word or a choice, the recommended
   answer after the arrow; `rows` = the rows it settles. A gap the product's
   conventions settle is not a question — it is drawn (or written) that way.
 - `verified` (code run): the commit the Code and Storybook cells were checked
   on, and when. With `verified`, every row has `code` and `storybook`.
+  Missing runtime checks leave cells empty and prevent `verified`. Report the
+  reason and setup commands when neither story runner is available.
 
 ---
 

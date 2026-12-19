@@ -64,12 +64,13 @@ during verification or reuse the census at the identical SHA and scope.
    consumer CSS. Include exceptions in the chat summary. Use unchecked for
    unverified coverage. Report code and design gaps in both directions.
 4. Follow the [Storybook MCP workflow](storybook-mcp.md) for detection,
-   lookup and tests. Verify the server is serving the audited SHA and that
-   local changes do not affect the evidence.
-   Use `docs-list`, `docs-show` and `stories-find-by-component` for each target
-   and `test-run` for its relevant stories, including configured accessibility
-   checks. If the server or lookup tools are unavailable for this SHA, use
-   `git grep` at the audited SHA and inspect story sources. Check story file
+   lookup and tests. Use `docs-list`, `docs-show` and `stories-find-by-component`
+   for each target and `test-run` for its relevant stories. If the server or
+   lookup tools are unavailable for this SHA, use `git grep` at the audited SHA
+   and inspect story sources. If MCP cannot run tests and the Vitest addon is
+   configured, run the relevant stories with the scoped CLI command. Use
+   MCP or CLI results only when the runner's checkout and test inputs match
+   the audited SHA. Include configured accessibility checks. Check story file
    key and node ID against the anchor. For different sets describe the
    relationship, compare them separately from the implementation and label
    missing evidence. For each variant family map the Figma values to an actual
@@ -100,12 +101,15 @@ Do not request a sync or report a successful import on incomplete data.
 3. Reuse §3a and states-styled.mjs. Start with existing states on the anchor,
    its known v2 if relevant and previous passport. Preserve stable IDs. Recheck
    every cell against this target. Set `storybook.status` to `ok` only for
-   a story that exercises the row and passed `test-run` at the audited SHA.
+   a story that exercises the row and passed MCP `test-run` or the fallback
+   Vitest CLI run at the audited SHA. Include the story ID, block and method
+   (`mcp test-run` or `vitest cli`) in `ref`.
    Omit unverified Storybook cells and label source-only coverage separately
-   in `checks`, with the state and source path. Carry questions and explain
-   resolved ones. Use `gap` for confirmed missing or broken cases and omit
-   uninspected Code cells. Reflect actionable gaps and unresolved questions
-   in findings.
+   in `checks`, with the state and source path. With neither test runner
+   available, omit the Storybook cells and report why `verified` is unavailable
+   and how to enable story tests. Carry questions and explain resolved ones.
+   Use `gap` for confirmed missing or broken cases and omit uninspected Code
+   cells. Reflect actionable gaps and unresolved questions in findings.
    If Figma is inaccessible, report unchecked in findings instead of guessing.
 4. Preserve semantic row IDs across runs, even after renaming or fixing a
    difference. Show both observed values and exact references. Explain each

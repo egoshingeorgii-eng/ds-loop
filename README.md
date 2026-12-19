@@ -178,8 +178,8 @@ files, and ask instead of inventing a convention it could not find.
 
 | Integration | Runs | What it adds |
 | --- | --- | --- |
-| [Figma Console MCP](https://github.com/southleft/figma-console-mcp) (MIT) | Plan and Code | Plan uses `figma_audit_adherence` to audit the v2 and adds a **Console findings** card. Code uses `figma_audit_code_adherence` on changed files, fixes errors in up to two rounds, and reports the score, pass/fail and warnings. When no Console preference is set and the server is disconnected, Plan skips the audit and Code reports the skip. |
-| [Storybook MCP](skill/storybook-mcp.md) (`@storybook/addon-mcp`) | Passport and Code | Finds component docs and stories in the product's Storybook, identifies stories affected by Code edits, and runs story tests with Vitest and any configured accessibility checks. Without MCP, discovery uses `git grep` and Code keeps `storybook build --test`. A passing `test-run` is required for `ok` in the Storybook column. |
+| [Figma Console MCP](https://github.com/southleft/figma-console-mcp) (MIT) | Plan and Code | Plan uses `figma_audit_adherence` to audit the v2 and adds a **Console findings** card. Code uses `figma_audit_code_adherence` on changed files, fixes errors in up to two rounds, and reports the score, pass/fail and warnings. Both checks are read-only in Figma and do not publish Code Connect. When no Console preference is set and the server is disconnected, Plan skips the audit and Code reports the skip. |
+| [Storybook MCP](skill/storybook-mcp.md) (`@storybook/addon-mcp`) | Passport and Code | Finds component docs and stories, identifies stories affected by Code edits, and runs story tests with any configured accessibility checks. Without MCP, discovery uses `git grep` and a configured Vitest addon runs the relevant stories from the terminal. Either runner can verify a Storybook cell. Code keeps `storybook build --test` for screenshots. |
 
 To enable Storybook MCP, run `npx storybook add @storybook/addon-mcp` in the
 product's Storybook workspace, then connect your agent to the running
