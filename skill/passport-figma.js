@@ -68,6 +68,65 @@ const PassportGuard = (() => {
     }
     return errors;
   }
+  function sameValue(a, b) {
+    if (a === b) return true;
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+    return Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => a[k] === b[k]);
+  }
+  async function tokenTarget(edit) {
+    const [variable, collection] = await Promise.all([
+      figma.variables.getVariableByIdAsync(edit.id), figma.variables.getVariableCollectionByIdAsync(edit.collectionId),
+    ]);
+    if (!variable || variable.remote || !collection || collection.remote ||
+      variable.variableCollectionId !== collection.id || collection.isExtension) throw Error('Token target changed');
+    if (edit.kind === 'rename') {
+      if (variable.name !== edit.before || typeof edit.after !== 'string' || !edit.after.trim())
+        throw Error('Token name changed');
+      for (const id of collection.variableIds) {
+        const other = id !== variable.id && await figma.variables.getVariableByIdAsync(id);
+        if (other && other.name === edit.after) throw Error('Token name already exists');
+      }
+    } else {
+      const compatible = variable.resolvedType === 'FLOAT' ? Number.isFinite(edit.after) :
+        variable.resolvedType === 'STRING' ? typeof edit.after === 'string' :
+        variable.resolvedType === 'COLOR' && edit.after &&
+          [edit.after.r, edit.after.g, edit.after.b, edit.after.a ?? 1].every((x) => typeof x === 'number' && x >= 0 && x <= 1);
+      if (edit.kind !== 'value' || !collection.modes.some((m) => m.modeId === edit.modeId) ||
+        !compatible || !sameValue(variable.valuesByMode[edit.modeId], edit.before)) throw Error('Token mode or value changed');
+    }
+    return variable;
+  }
+  async function applyTokens(work) {
+    const entries = [];
+    for (const { approval } of work) {
+      const edit = approval.tokenEdit;
+      if (edit) entries.push({ edit, variable: await tokenTarget(edit) });
+    }
+    const done = [];
+    const write = ({ edit, variable }, value) => {
+      if (edit.kind === 'rename') variable.name = value;
+      else variable.setValueForMode(edit.modeId, value);
+    };
+    try {
+      for (const entry of entries) {
+        done.push(entry);
+        write(entry, entry.edit.after);
+        const { edit, variable } = entry;
+        const live = edit.kind === 'rename' ? variable.name : variable.valuesByMode[edit.modeId];
+        if (!sameValue(live, edit.after) && (variable.resolvedType !== 'COLOR' ||
+          edit.kind !== 'value' || !['r', 'g', 'b', 'a'].every((k) => Math.abs(live[k] - edit.after[k]) < 1e-6)))
+          throw Error('Token write did not verify for ' + edit.id);
+      }
+    } catch (error) {
+      const failed = [];
+      for (const entry of done.reverse()) {
+        try { write(entry, entry.edit.before); } catch (_) { failed.push(entry.edit.id); }
+      }
+      if (failed.length) throw Error('Token rollback failed for ' + failed.join(', ') + '. ' + error.message);
+      throw error;
+    }
+    return entries.map(({ edit }) => edit.id);
+  }
   async function preflight(anchor, revision, commit, approved) {
     const p = JSON.parse(anchor.getSharedPluginData('ds_loop', 'passport'));
     const i = p.inspection;
@@ -97,10 +156,11 @@ const PassportGuard = (() => {
     for (const a of approved) {
       const d = selected.find((x) => x.id === a.id);
       const r = i.rows.find((x) => x.id === a.id);
-      const t = i.targets.find((x) => x.id === r.target);
+      const t = r && i.targets.find((x) => x.id === r.target);
       if (
         !d ||
-        !r.edit ||
+        !r?.edit ||
+        !t ||
         r.status !== 'difference' ||
         a.edit !== r.edit ||
         a.proposal !== r.proposal ||
@@ -109,6 +169,7 @@ const PassportGuard = (() => {
         a.node !== t.nodeId ||
         a.parent !== t.parentId ||
         a.scope !== r.scope ||
+        JSON.stringify(a.tokenEdit) !== JSON.stringify(r.token?.edit) ||
         (r.requires || []).some((id) => !selected.some((x) => x.id === id))
       )
         throw Error('Approval changed');
@@ -143,9 +204,19 @@ const PassportGuard = (() => {
         )
           throw Error('Documentation changed');
       }
+      if (a.tokenEdit) {
+        const e = a.tokenEdit;
+        const duplicate = work.some(({ approval }) => {
+          const prior = approval.tokenEdit;
+          return prior && (prior.id === e.id && (prior.kind === 'rename' || e.kind === 'rename' || prior.modeId === e.modeId) ||
+            prior.kind === 'rename' && e.kind === 'rename' && prior.collectionId === e.collectionId && prior.after === e.after);
+        });
+        if (duplicate) throw Error('Conflicting token edits');
+        await tokenTarget(e);
+      }
       work.push({ approval: a, component: n, parent, docs });
     }
     return work;
   }
-  return { fingerprint, instances, instanceChanges, preflight };
+  return { fingerprint, instances, instanceChanges, preflight, applyTokens };
 })();

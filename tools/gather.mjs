@@ -638,7 +638,7 @@ const fmtTop = (o, n = 6) => top(o, n).map(([k, v]) => `${k} ${v}`).join(' · ')
 function tokenFor(tok, cl) {
   if (!tok) return undefined;
   const base = cl.replace(/^!|!$/g, '').split(/:(?![^[]*\])/).pop().replace(/^!|!$/g, '');
-  for (const k of [cl, base]) if (tok[k]) return tok[k];
+  for (const k of [cl, base]) if (Object.hasOwn(tok, k)) return tok[k];
   const hit = Object.keys(tok).find((k) => k === base || k.startsWith(base + ' ') || k.split(/\s*\/\s*/).includes(base));
   return hit ? tok[hit] : undefined;
 }
@@ -657,9 +657,10 @@ function classLine(classes, tok0, miss) {
     if (/^\[|^--|var\(|\(--|^group\/|^data-(behind|expanded|starting|ending|limited|swip)/.test(cl)) continue;
     const r = cls2num(cl);
     if (!r) continue;
-    const t = r.layout ? undefined : tokenFor(tok, cl);
+    const t = tokenFor(tok, cl);
     if (!r.layout && tok && !t && /^(bg|text|border|fill|stroke|rounded|shadow|font)-|^(border|rounded|shadow)$/.test(bare(cl)) && !/^(bg-transparent|border-0|shadow-none)$/.test(cl.replace(/^!|!$/g, ''))) miss.add(bare(cl));
-    out.push(r.layout || String(r.v) === cl.replace(/^!|!$/g, '') ? `${r.pre}${r.v}` : `${r.c}→${r.v}${t ? ` [${t}]` : ''}`);
+    const label = r.layout || String(r.v) === cl.replace(/^!|!$/g, '') ? `${r.pre}${r.v}` : `${r.c}→${r.v}`;
+    out.push(label + (t ? ` [${t}]` : ''));
   }
   if (sides) out.push(`+${sides} side/slot classes`);
   return out.join(' · ');
@@ -708,7 +709,7 @@ async function main() {
   writeJSON(path.join(CACHE, `gather-base-${KEBAB}-${Object.entries(versions).filter(([k]) => opt.pkg.includes(k) || base.packages.some((p) => p.pkg === k)).map(([k, v]) => `${k.replace('/', '__')}@${v.version}`).join('+')}.json`), base);
 
   P(`# gather ${TYPE} · ${BASE} · ${REF} ${REF_SHA.slice(0, 9)} · components ${COMP} (${COMP_HOW}) · ${((Date.now() - t0) / 1000).toFixed(1)}s`);
-  P(`cache: base ${baseHit ? 'hit' : `miss (${stats.net} fetched, ${stats.netHit} cached)`} · ours ${ours.hit ? 'hit' : 'miss'} · census ${census.hit ? 'hit' : 'miss'}${census.note ? ` (${census.note})` : ''} · tokens ${tok ? `tokens-${opt.file}.json` : opt.file ? 'none yet → H.tokens in the one read' : '— (no --file)'}`);
+  P(`cache: base ${baseHit ? 'hit' : `miss (${stats.net} fetched, ${stats.netHit} cached)`} · ours ${ours.hit ? 'hit' : 'miss'} · census ${census.hit ? 'hit' : 'miss'}${census.note ? ` (${census.note})` : ''} · tokens ${tok ? `tokens-${opt.file}.json` : opt.file ? 'none yet → tools/tokens.mjs map (plan.md)' : '— (no --file)'}`);
   if (stats.netMiss.length) P(`404/failed: ${stats.netMiss.join(' ')}`);
   P('');
   P(`## Versions (${LOCK ? 'pnpm-lock' : NPMLOCK ? 'package-lock' : 'no lockfile'} at ${REF} ${REF_SHA.slice(0, 9)})`);
@@ -766,7 +767,7 @@ async function main() {
     const stOurs = fmtStates(statesStyled(f.groups.map((g) => g.classes)));
     P(`  states styled: ${stOurs || 'none (no hover/focus/disabled/aria/data classes)'}`);
   }
-  if (tok && miss.size) P(`  not in token cache: ${[...miss].join(' ')} → add via H.tokens(filter) in the one read`);
+  if (tok && miss.size) P(`  not in token cache: ${[...miss].join(' ')} → check DTCG sources and regenerate the map`);
   P('');
   P(`## Census (${REF}; ${uiPkg})`);
   P(`importers: ${fmtTop(census.consumers, 8) || '—'}`);

@@ -578,6 +578,210 @@ H.tokens = async (filter) => {
   return { vars: cols, text: ts.map((s) => s.name).filter(f), effects: es.map((s) => s.name).filter(f) };
 };
 
+// DTCG 2025.10 export. Inventory one kind at a time, then resolve explicit IDs.
+// The runner writes the returned JSON to its local cache.
+const dtcgSchema = 'https://www.designtokens.org/schemas/2025.10/resolver.json';
+const dtcgExt = 'dev.ds-loop';
+const styleLists = {
+  paint: 'getLocalPaintStylesAsync', text: 'getLocalTextStylesAsync',
+  effect: 'getLocalEffectStylesAsync', grid: 'getLocalGridStylesAsync',
+  motion: 'getLocalCustomAnimationStylesAsync',
+};
+const dtcgParts = (name) => name.split('/').map((x) => x.trim().replaceAll('.', '·')
+  .replace(/[{}]/g, '-').replace(/^\$/, '_') || '_');
+const dtcgPx = (value) => ({ value, unit: 'px' });
+const dtcgColor = (x, opacity = 1) => ({
+  colorSpace: x.colorSpace === 'DISPLAY_P3' || x.colorSpace === 'display-p3' ? 'display-p3' : 'srgb',
+  components: [x.r, x.g, x.b], alpha: (x.a ?? 1) * opacity,
+});
+function dtcgBounded(result, next) {
+  let bytes = 0;
+  for (const ch of JSON.stringify(result)) {
+    const cp = ch.codePointAt(0);
+    bytes += cp < 128 ? 1 : cp < 2048 ? 2 : cp < 65536 ? 3 : 4;
+  }
+  return bytes <= 80 * 1024 ? result : { split: true, bytes, ...next };
+}
+H.dtcgInventory = async (kind, offset = 0, size = 100) => {
+  if (kind !== 'variable' && !Object.hasOwn(styleLists, kind)) throw Error('Unknown token kind ' + kind);
+  const list = kind === 'variable' ? await figma.variables.getLocalVariablesAsync() :
+    (typeof figma[styleLists[kind]] === 'function' ? await figma[styleLists[kind]]() : []);
+  const items = list.slice(offset, offset + size).map(({ id, name }) => ({ id, name }));
+  return dtcgBounded({ kind, offset, total: list.length, items, next: offset + size < list.length ? offset + size : null }, { offset });
+};
+
+function dtcgEntry(source, meta, pair, native) {
+  const [type, value] = pair ?? [];
+  return {
+    ...(source.description ? { $description: source.description } : {}),
+    ...(type ? { $type: type, $value: value } : {}),
+    $extensions: { [dtcgExt]: { name: source.name, ...meta, ...(native ? { native } : {}) } },
+  };
+}
+function dtcgSet(tree, parts, entry) {
+  let node = tree;
+  for (const part of parts) {
+    if (!Object.hasOwn(node, part)) Object.defineProperty(node, part, { value: {}, enumerable: true });
+    node = node[part];
+  }
+  if (Object.hasOwn(node, '$extensions')) throw Error('Duplicate token path ' + parts.join('.'));
+  Object.assign(node, entry);
+}
+
+H.exportDtcg = async (kind, ids) => {
+  if (kind !== 'variable' && !Object.hasOwn(styleLists, kind)) throw Error('Unknown token kind ' + kind);
+  if (!Array.isArray(ids) || new Set(ids).size !== ids.length) throw Error('Pass unique IDs from the token inventory');
+  const [variables, collections] = await Promise.all([
+    figma.variables.getLocalVariablesAsync(), figma.variables.getLocalVariableCollectionsAsync(),
+  ]);
+  const byCollection = new Map(collections.map((c) => [c.id, c]));
+  const byId = new Map(variables.map((v) => [v.id, v]));
+  const paths = new Map(variables.map((v) => [v.id, dtcgParts(v.name)]));
+  const counts = new Map();
+  for (const p of paths.values()) counts.set(p.join('.'), (counts.get(p.join('.')) ?? 0) + 1);
+  for (const v of variables) {
+    const p = paths.get(v.id);
+    if (counts.get(p.join('.')) > 1) {
+      const collection = byCollection.get(v.variableCollectionId);
+      paths.set(v.id, [dtcgParts(collection?.name ?? 'Variables').join('-') + '-' +
+        v.variableCollectionId.replace(/[^\w-]+/g, '-'), ...p, '$root-' + v.id.replace(/[^\w-]+/g, '-')]);
+    }
+  }
+  const used = new Set([...paths.values()].map((p) => p.join('.')));
+  const parents = new Set([...paths.values()].flatMap((p) => p.slice(1).map((_, i) => p.slice(0, i + 1).join('.'))));
+  for (const p of paths.values()) if (parents.has(p.join('.'))) p.push('$root');
+  const styleGroup = ['styles'];
+  while (used.has(styleGroup[0]) || parents.has(styleGroup[0])) styleGroup[0] += '-figma';
+
+  const alias = (v, type) => {
+    if (v?.type !== 'VARIABLE_ALIAS' || (type && (!byId.has(v.id) || typeOf(byId.get(v.id)) !== type))) return undefined;
+    const target = paths.get(v.id);
+    return target ? '{' + target.join('.') + '}' : undefined;
+  };
+  const typeOf = (v) => {
+    if (v.resolvedType === 'COLOR') return 'color';
+    const scopes = v.scopes ?? [];
+    const name = norm(v.name);
+    if (v.resolvedType === 'STRING' && scopes.includes('FONT_FAMILY')) return 'fontFamily';
+    if (v.resolvedType === 'FLOAT') {
+      if (scopes.includes('FONT_WEIGHT') || /font-weight/.test(name)) return 'fontWeight';
+      if (scopes.some((s) => /^(CORNER_RADIUS|WIDTH_HEIGHT|GAP|STROKE_FLOAT|EFFECT_FLOAT|FONT_SIZE|LETTER_SPACING|PARAGRAPH_SPACING|PARAGRAPH_INDENT)$/.test(s)) ||
+        /(?:^|-)(?:spacing|space|size|radius|padding|margin|gap|width|height|stroke-width)(?:-|$)/.test(name)) return 'dimension';
+      return 'number';
+    }
+    return undefined;
+  };
+  const resolvers = new Map();
+  function addVariable(v, c, values) {
+    const key = c.id;
+    if (!resolvers.has(key)) {
+      const label = (m) => c.isExtension ? c.name + ' / ' + m.name : m.name;
+      const mode = c.modes.find((m) => m.modeId === c.defaultModeId);
+      if (!mode || new Set(c.modes.map((m) => m.name)).size !== c.modes.length) throw Error('Invalid Figma modes ' + c.name);
+      const set = { name: key, description: c.name };
+      if (c.modes.length > 1 || c.isExtension) {
+        const contexts = Object.fromEntries(c.modes.map((m) => [label(m), [{}]]));
+        if (c.isExtension) contexts['(inherit ' + c.id + ')'] = [];
+        resolvers.set(key, { type: 'modifier', ...set, default: c.isExtension ? '(inherit ' + c.id + ')' : mode.name, contexts });
+      } else resolvers.set(key, { type: 'set', ...set, sources: [{}] });
+    }
+    const entry = resolvers.get(key);
+    for (const mode of c.modes) {
+      const raw = values[mode.modeId];
+      const type = typeOf(v);
+      const reference = alias(raw, type);
+      const converted = reference ?? (type === 'color' && raw && 'r' in Object(raw) ? dtcgColor(raw) :
+        type === 'dimension' && typeof raw === 'number' ? dtcgPx(raw) :
+        type === 'fontFamily' && typeof raw === 'string' ? raw :
+        ['number', 'fontWeight'].includes(type) && typeof raw === 'number' ? raw : undefined);
+      const variable = { id: v.id, type: v.resolvedType, collectionId: c.id, modeId: mode.modeId,
+        mode: mode.name, raw, ...(c.isExtension ? { inherited: true } : {}) };
+      const meta = { variable };
+      if (raw === undefined) throw Error('Missing Figma value for ' + v.name + ' / ' + mode.name);
+      const data = type && converted !== undefined
+        ? dtcgEntry(v, meta, [type, converted])
+        : dtcgEntry(v, meta, null, { value: raw, reason: 'No supported DTCG conversion for Figma ' + v.resolvedType });
+      dtcgSet(entry.contexts ? entry.contexts[c.isExtension ? c.name + ' / ' + mode.name : mode.name][0] : entry.sources[0], paths.get(v.id), data);
+    }
+  }
+
+  const styles = {};
+  for (const id of ids) {
+    if (kind === 'variable') {
+      const v = await figma.variables.getVariableByIdAsync(id);
+      if (!v || v.remote || !paths.has(id)) throw Error('Missing local variable ' + id);
+      const c = byCollection.get(v.variableCollectionId);
+      if (!c) throw Error('Missing local collection for ' + id);
+      addVariable(v, c, v.valuesByMode);
+      for (const extension of collections) {
+        if (extension.isExtension && extension.rootVariableCollectionId === c.id &&
+          extension.variableIds.includes(id)) addVariable(v, extension, await v.valuesByModeForCollectionAsync(extension));
+      }
+      continue;
+    }
+
+    const s = await figma.getStyleByIdAsync(id);
+    if (!s || s.remote || s.type !== (kind === 'motion' ? 'CUSTOM_ANIMATION' : kind.toUpperCase()))
+      throw Error('Missing local ' + kind + ' style ' + id);
+    const bound = s.boundVariables ?? {};
+    let data, native;
+    if (s.type === 'PAINT') {
+      const paints = s.paints.filter((p) => p.visible !== false);
+      const p = paints[0];
+      if (paints.length === 1 && (!p.blendMode || p.blendMode === 'NORMAL')) {
+        if (p.type === 'SOLID') {
+          const ref = p.boundVariables?.color;
+          if (!ref || (alias(ref, 'color') && (p.opacity ?? 1) === 1))
+            data = ['color', alias(ref, 'color') ?? dtcgColor(p.color, p.opacity)];
+        } else if (p.type.startsWith('GRADIENT_') && p.gradientStops.every((stop) =>
+          !stop.boundVariables?.color || alias(stop.boundVariables.color, 'color') && (p.opacity ?? 1) === 1)) {
+          data = ['gradient', p.gradientStops.map((stop) => ({
+            position: stop.position, color: alias(stop.boundVariables?.color, 'color') ?? dtcgColor(stop.color, p.opacity),
+          }))];
+        }
+      }
+      native = { paints: s.paints, bound };
+    } else if (s.type === 'TEXT') {
+      const name = norm(s.fontName.style).replace(/(?:^|-)(?:italic|oblique)(?:-|$)/g, '').replace(/-/g, '');
+      const weight = { thin: 100, extralight: 200, ultralight: 200, light: 300, book: 400, regular: 400, normal: 400,
+        medium: 500, semibold: 600, demibold: 600, bold: 700, extrabold: 800, ultrabold: 800, black: 900, heavy: 900 }[name || 'regular'];
+      const lineHeight = s.lineHeight.unit === 'AUTO' ? undefined : s.lineHeight.value /
+        (s.lineHeight.unit === 'PERCENT' ? 100 : s.fontSize);
+      const letterSpacing = s.letterSpacing.unit === 'PERCENT' ? s.letterSpacing.value * s.fontSize / 100 : s.letterSpacing.value;
+      const fields = { fontFamily: s.fontName.family, fontSize: dtcgPx(s.fontSize),
+        fontWeight: weight, letterSpacing: dtcgPx(letterSpacing), lineHeight };
+      const types = { fontFamily: 'fontFamily', fontSize: 'dimension', fontWeight: 'fontWeight',
+        letterSpacing: 'dimension', lineHeight: 'number' };
+      for (const key of Object.keys(fields)) if (bound[key]) fields[key] = alias(bound[key], types[key]);
+      const unsupported = bound.fontStyle || bound.lineHeight || bound.fontSize &&
+        (s.lineHeight.unit === 'PIXELS' || s.letterSpacing.unit === 'PERCENT');
+      if (!unsupported && Object.values(fields).every((v) => v !== undefined) && Number.isFinite(s.fontSize) && s.fontSize > 0)
+        data = ['typography', fields];
+      native = { fontName: s.fontName, fontSize: s.fontSize, lineHeight: s.lineHeight, letterSpacing: s.letterSpacing,
+        textCase: s.textCase, textDecoration: s.textDecoration, bound };
+    } else if (s.type === 'EFFECT') {
+      const effects = s.effects.filter((e) => e.visible !== false);
+      if (effects.length && effects.every((e) => ['DROP_SHADOW', 'INNER_SHADOW'].includes(e.type) &&
+        (!e.blendMode || e.blendMode === 'NORMAL') && Object.entries(e.boundVariables ?? {}).every(([key, ref]) => alias(ref, key === 'color' ? 'color' : 'dimension')))) {
+        data = ['shadow', effects.map((e) => {
+          const b = e.boundVariables ?? {};
+          return { color: alias(b.color, 'color') ?? dtcgColor(e.color), offsetX: alias(b.offsetX, 'dimension') ?? dtcgPx(e.offset.x),
+            offsetY: alias(b.offsetY, 'dimension') ?? dtcgPx(e.offset.y), blur: alias(b.radius, 'dimension') ?? dtcgPx(e.radius),
+            spread: alias(b.spread, 'dimension') ?? dtcgPx(e.spread ?? 0), ...(e.type === 'INNER_SHADOW' ? { inset: true } : {}) };
+        })];
+      }
+      native = { effects: s.effects, bound };
+    } else if (s.type === 'GRID') native = { grids: s.layoutGrids, bound };
+    else native = { animations: s.animationEntries.map((e) => ({ id: e.id, name: e.name, props: e.props })) };
+
+    const path = [...styleGroup, kind, ...dtcgParts(s.name), 'id-' + s.id.replace(/[^\w-]/g, '-')];
+    const meta = { styleId: s.id, styleType: s.type, figma: native };
+    dtcgSet(styles, path, dtcgEntry(s, meta, data, !data ? { reason: 'No supported DTCG conversion for Figma ' + kind + ' style' } : null));
+  }
+  if (kind !== 'variable') resolvers.set('figma-' + kind, { type: 'set', name: 'figma-' + kind, sources: [styles] });
+  return dtcgBounded({ $schema: dtcgSchema, version: '2025.10', resolutionOrder: [...resolvers.values()] }, { kind, ids });
+};
+
 // ---------- plan board ----------
 // board({ name, parent, x, y, node (existing board to refill), keep, width: 960, styles: { title,
 //   cardTitle, body, bold }, colors: { text, title, muted, border }, cards: [{ title, lines:

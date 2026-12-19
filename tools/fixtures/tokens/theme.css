@@ -1,0 +1,28 @@
+/* Synthetic product theme */
+@layer base {
+  :root {
+    --panel: #fff;
+    --ink: 0 0% 0%;
+    --only-code: 13px;
+    --radius: 0.5rem;
+    --accent-next: oklch(62.7955% 0.257683 29.2339);
+    --focus: var(--ink);
+  }
+  .dark {
+    --panel: #121212;
+    --ink: #eee;
+    --radius: 0.625rem;
+  }
+  [data-theme="high-contrast"] { --panel: #ff0 }
+}
+@media (prefers-color-scheme: dark) {
+  :root { --panel: rgb(18 18 18) }
+}
+@theme inline {
+  --color-panel: var(--panel);
+  --radius-md: calc(var(--radius) - 2px);
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.25rem;
+  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 10%);
+}
+.button:hover { --not-a-theme-token: red; }

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/format.json",
+  "colors": {
+    "$type": "color",
+    "base": { "$root": { "$value": { "colorSpace": "srgb", "components": [1, 0, 0] } } },
+    "ref": { "$value": "{colors.base.$root}" },
+    "nested": { "$extends": "{colors.base}" }
+  },
+  "size": { "$value": 4, "$type": "number" },
+  "point": { "$ref": "#/size/$value", "$type": "number" }
+}

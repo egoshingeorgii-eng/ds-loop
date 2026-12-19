@@ -125,6 +125,29 @@ Do not request a sync or report a successful import on incomplete data.
    Never bundle unrelated changes. Compute fingerprints of existing targets
    and docs scopes using PassportGuard.fingerprint. Finish with delivery.
 
+## Theme token evidence
+
+Use the DTCG export workflow in [Theme tokens](../README.md#theme-tokens).
+Run the trusted local `figma-script` output in the verified DS file and save
+its returned batches in DS Loop's `.cache/`. Import theme sources from the
+audited git SHA, then run `tools/tokens.mjs diff --file KEY --target TARGET`.
+On re-audit, pass `--previous` with the saved passport or its inspection.
+Use scratch cache paths for previous observations and intermediate JSON.
+
+Merge relevant token rows into the complete inspection. Relevance needs
+evidence from the target's actual variable bindings, styles or product
+utilities. Include confirmed layer links, paths and plain-language impact,
+and translate display text into the requested UI language. Preserve row IDs,
+token paths and the exact proposed operations. List unavailable sources as
+unchecked. Omit unrelated theme rows so the component result fits shared
+data limits.
+
+A local variable update or rename affects every Figma consumer of that
+variable. Trace affected bindings, record the scope in the proposal and
+remove the row's `edit`, `proposal` and `token.edit` when that scope or the
+intended change is unverified. Rows for missing tokens and unverified values
+remain evidence for review. Retain their IDs when verification resolves them.
+
 ## Sync to Figma
 
 1. Before writing, resolve the same ref again. Compare the new SHA with the
@@ -133,6 +156,11 @@ Do not request a sync or report a successful import on incomplete data.
    No extra work from the context field or the selected note. In the same
    use_figma script before mutations call
    `await PassportGuard.preflight(anchor, revision, currentSHA, approved)`.
+   For approved `tokenEdit` rows, re-export the affected modes and confirm the
+   product evidence at the same SHA. In the guarded call use
+   `await PassportGuard.applyTokens(work)` for the exact token operations.
+   Keep variable IDs and bindings, and verify with a fresh DTCG diff. Skip
+   component mutation code for these token rows.
    Use the returned component, parent and docs handles for the selected rows
    only. If anything changed, inputs are ambiguous, an edit cannot be made
    safely, or this prompt has already run, stop and request re-audit.
