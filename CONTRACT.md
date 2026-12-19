@@ -308,8 +308,9 @@ Added 2026-12-08 (still `v: 1`; optional — a v2 built before has none, readers
 treat that as "not listed yet"). One list of every state the component should
 have and where each one exists, so a gap is a row, not a sentence. The plan
 run writes it with `draft` and `mapping` and draws the board's **States**
-card from it; the code run fills the Code and Storybook cells from what it
-wrote and adds `verified`.
+card from it. The code run fills the Code and Storybook cells from the
+implementation and test results and adds `verified` when every cell has
+been checked on the committed code.
 
 ```jsonc
 {
@@ -342,13 +343,12 @@ wrote and adds `verified`.
       "id": "s4", "state": "typeahead", "kind": "keyboard", "source": "apg", "ref": "APG listbox: type-ahead",
       "figma": { "status": "n/a", "ref": "behaviour" },
       "code":  { "status": "ok", "ref": "Select.Root (base)" },
-      "storybook": { "status": "ok", "ref": "Examples · 4 · Keyboard" } // code run only
+      "storybook": { "status": "ok", "ref": "components-select--examples · 4 · Keyboard" } // test-run passed
     }
   ],
   "questions": [                     // gaps the product's own conventions cannot settle
     { "id": "q1", "rows": ["s2"], "text": "Invalid: red border only, or border and a message below? → border and message" }
-  ],
-  "verified": { "commit": "a1b2c3d", "at": "2026-12-08T12:00:00.000Z" } // code run only
+  ]
 }
 ```
 
@@ -372,7 +372,12 @@ wrote and adds `verified`.
   the v2.
 - `code`: in a plan run, from the component in `codeFrom` (the states its
   classes style — gather's "states styled" line — and its props); in a code
-  run, from the file written. `storybook`: the story (`ref` = page · block).
+  run, from the file written.
+- `storybook`: `ok` requires a passing Storybook MCP `test-run` for a story
+  that exercises the row. Include the story ID and block in `ref`. Use `gap`
+  for confirmed missing or broken coverage and `n/a` for inapplicable rows.
+  Omit the cell when the runtime result is unknown. Record source-only
+  evidence in the run report or Passport `checks`.
 - `questions`: short, answerable in a word or a choice, the recommended
   answer after the arrow; `rows` = the rows it settles. A gap the product's
   conventions settle is not a question — it is drawn (or written) that way.
