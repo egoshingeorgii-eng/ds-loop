@@ -1,5 +1,9 @@
 # Component passport — audit, sync and verify
 
+Resolve short runs through SKILL.md first. Recheck readRun in the same
+script before sync preflight and again before inspection delivery. A stale
+run stops even the read-only fallback. Ask for a fresh prompt.
+
 Follow only this workflow for the three passport headers. Reply in the
 designer's language. Read CONTRACT.md §6 and §3a, this checkout's
 passport-figma.js, and local.md if present for project paths and conventions.
@@ -163,7 +167,9 @@ and validator in plugin/src/shared/passport.ts. Re-read revision and pending
 data just before delivery. For a valid anchor, write only
 `anchor.setSharedPluginData('ds_loop','inspection',JSON.stringify(result))`
 and confirm exact readback. Do not clear other keys. Give the anchor link,
-summary of findings and limitations, and direct the designer to Import results in Passport. Decisions and report are handled by the plugin.
+summary of findings and limitations. Tell the designer to open Passport or
+reselect the anchor. Valid results appear automatically. Use Import results
+only if offered. Decisions and report are handled by the plugin.
 
 ### Manual delivery
 

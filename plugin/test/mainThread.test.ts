@@ -94,3 +94,38 @@ test('a v2 on the page: the draft message carries layout rules read from its aut
     '- Header/Title: text, one line, grows in width (no wrap)',
   ]);  assert.deepEqual(JSON.parse(JSON.stringify(draft?.v2Summary)), { shape: 'set', variantCount: 1, properties: [] });
 });
+
+test('code from a selected draft writes only on the source, stale copies and storage errors never confirm a link', async () => {
+  const { w, set } = popoverWorld();
+  const draft = add(w, node('9:9', 'COMPONENT', 'Popover · Draft', w.page));
+  draft.setSharedPluginData('ds_loop', 'draft', JSON.stringify({ v: 1, sourceNodeId: set.id, type: 'Popover', sourceName: set.name }));
+  const board = add(w, node('9:8', 'FRAME', 'Plan', w.page));
+  board.setSharedPluginData('ds_loop', 'board', JSON.stringify({ v: 1, sourceNodeId: set.id, draftNodeId: draft.id }));
+  const fileKey = 'DsLoopExample';
+  w.page.selection = [draft];
+  const p = openPlugin(w, fileKey);
+  await p.send({ type: 'ready' });
+  const run = { v: 1, id: 'code-1', fileKey, nodeId: set.id, kind: 'code', revision: '', prompt: '[ds-loop v1 · code]\nFull prompt' };
+  const save = async (patch = {}) => {
+    await p.send({ type: 'save-run', run: { ...run, ...patch } });
+    return p.posted[p.posted.length - 1]!;
+  };
+  assert.equal((await save()).error, undefined);
+  assert.deepEqual(JSON.parse(set.getSharedPluginData('ds_loop', 'run')), run);
+  assert.equal(draft.getSharedPluginData('ds_loop', 'run'), '');
+  assert.ok((await save({ revision: 'stale' })).error);
+  assert.ok((await save({ nodeId: draft.id })).error);
+  assert.ok((await save({ fileKey: 'AnotherFile' })).error);
+  assert.equal((await save({ prompt: run.prompt + '😀'.repeat(25000) })).fallback, true);
+  assert.deepEqual(JSON.parse(set.getSharedPluginData('ds_loop', 'run')), run);
+  set.setSharedPluginData = () => {};
+  assert.equal((await save({ id: 'code-2' })).fallback, true);
+  set.setSharedPluginData = () => { throw Error('Denied'); };
+  assert.equal((await save({ id: 'code-3' })).fallback, true);
+  await p.select(board);
+  assert.equal(selectionOf(p.posted)?.kind, 'board');
+  await p.select(set);
+  const lookup = p.posted[p.posted.length - 1]?.lookup as { nodeId: string; board: { nodeId: string } };
+  assert.equal(lookup.nodeId, draft.id);
+  assert.equal(lookup.board.nodeId, board.id);
+});

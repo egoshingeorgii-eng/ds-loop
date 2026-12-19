@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { runInNewContext } from 'node:vm';
 // Optional smoke test. Run from the repository root with Node 24 and Playwright.
 import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -78,7 +79,11 @@ try {
     fs.readFileSync(root + 'plugin/dist/ui.html', 'utf8')
   );
   const frame = page.frameLocator('iframe');
-  const act = async (a) => frame.locator('[data-action="pass-' + a + '"]').click();
+  const act = async (a) => {
+    if (['sync','verify','audit'].includes(a)) await html.evaluate(el => delete el.dataset.promptCopy);
+    await frame.locator('[data-action="pass-' + a + '"]').click();
+    if (['sync','verify','audit'].includes(a)) await frame.locator('html[data-prompt-copy]').waitFor();
+  };
   const shot = async (n) => {
     if (process.env.DS_LOOP_SHOTS) await page.screenshot({ path: process.env.DS_LOOP_SHOTS + '/dsps-' + n + '.png' });
     assert.ok(await frame.locator('.screen').evaluate((s) => s.scrollWidth <= 340));
@@ -89,17 +94,44 @@ try {
       el.dataset.promptCopy = el.ownerDocument.activeElement.value;
     });
   });
+  const resolveRun = runInNewContext(fs.readFileSync(root + 'skill/read-run.js', 'utf8') + '\nreadRun', {
+    figma: { fileKey: i.fileKey, getNodeByIdAsync: async id => w.byId.get(id) },
+  });
+  let lastId;
+  async function readRun(kind, anchor = tag) {
+    await frame.locator('html[data-prompt-copy]').waitFor();
+    const line = await html.getAttribute('data-prompt-copy');
+    const run = JSON.parse(anchor.getSharedPluginData('ds_loop', 'run'));
+    assert.equal(run.kind, kind);
+    assert.equal(run.revision, JSON.parse(anchor.getSharedPluginData('ds_loop', 'passport') || '{}').revision ?? '');
+    assert.notEqual(run.id, lastId);
+    lastId = run.id;
+    assert.equal(line, `[ds-loop v1 · run ${run.id}] https://www.figma.com/design/${i.fileKey}?node-id=${anchor.id.replace(':','-')}`);
+    await html.evaluate(el => delete el.dataset.promptCopy);
+    assert.ok(run.prompt.startsWith('[ds-loop v1 · ' + kind + ']'));
+    const resolved = await resolveRun(line);
+    assert.equal(resolved.prompt, run.prompt);
+    return resolved.prompt;
+  }
   const context = frame.locator('[data-field="passContext"]');
   await shot('initial');
   await context.fill('Проверь размеры');
   await act('audit');
-  const copied = await html.getAttribute('data-prompt-copy');
+  const copied = await readRun('audit');
   assert.match(copied, /DS Loop interface language: English/);
   assert.ok(copied.includes('Проверь размеры'));
+  await act('cancel');
+  const originalRun = tag.getSharedPluginData('ds_loop', 'run');
+  await context.fill('я'.repeat(50000));
+  await act('audit');
+  const full = await html.getAttribute('data-prompt-copy');
+  assert.ok(full.startsWith('[ds-loop v1 · audit]') && full.includes('я'.repeat(50000)));
+  assert.equal(tag.getSharedPluginData('ds_loop', 'run'), originalRun);
   await act('cancel');
   await context.fill(i.context);
   assert.equal(await frame.locator('[data-action="pass-paste"]').count(), 0);
   await act('audit');
+  await readRun('audit');
   await act('refresh');
   await frame.getByText('No new results in Figma yet.').waitFor();
   await shot('start');
@@ -118,14 +150,16 @@ try {
   await act('audit');
   await act('cancel');
   await act('verify');
+  await readRun('verify');
   await act('cancel');
   await frame.getByText('Review 4 changes').click();
   await frame.locator('[data-key="finding-0"][open]').waitFor();
   await frame.locator('.ps-nav [data-route="Rebuild"]').click();
   await frame.locator('[data-field="wantText"]').fill('Keep my layout');
   await shot('rebuild');
+  await html.evaluate(el => delete el.dataset.promptCopy);
   await frame.locator('[data-action="copy-prompt"]').click();
-  const plan = await frame.locator('[data-prompt]').inputValue();
+  const plan = await readRun('plan');
   assert.ok(plan.includes('Tag.tsx#TagProps') && plan.includes('Keep my layout'));
   assert.match(plan, /Product component: TagV2 at ui\/TagV2.tsx#TagV2/);
   assert.match(plan, /Tag · Draft/);
@@ -133,8 +167,9 @@ try {
   assert.ok(plan.includes('Result: update the existing one'));
   const mode = async name => frame.locator('[data-mode="' + name + '"]').click();
   await mode('scratch');
+  await html.evaluate(el => delete el.dataset.promptCopy);
   await frame.locator('[data-action="copy-prompt"]').click();
-  const fresh = await frame.locator('[data-prompt]').inputValue();
+  const fresh = await readRun('plan');
   assert.ok(fresh.includes('Tag · Rebuild') && fresh.includes('Do not clone'));
   assert.equal(await frame.locator('[data-mode="update"]').count(), 0);
   await shot('scratch');
@@ -145,7 +180,7 @@ try {
   await frame.locator('[data-field="newWant"]').fill('Show a short hint when someone points at the icon.');
   await shot('create-draft');
   await frame.locator('[data-action="copy-new-prompt"]').click();
-  assert.ok((await frame.locator('[data-prompt]').inputValue()).includes('short hint'));
+  assert.ok((await readRun('plan', w.page)).includes('short hint'));
   await frame.locator('.ps-nav [data-route="Passport"]').click();
   await shot('review');
   await frame.locator('html').evaluate((el) => {
@@ -199,7 +234,7 @@ try {
   await shot('saved');
   await act('sync');
   await shot('sync');
-  assert.match(await html.getAttribute('data-prompt-copy'), /^\[ds-loop v1 · sync\]/);
+  assert.match(await readRun('sync'), /Approved edits .*Nested tags/);
   await act('sync');
   await act('cancel');
   const pass = () => JSON.parse(tag.getSharedPluginData('ds_loop', 'passport'));
@@ -227,9 +262,15 @@ try {
     };
   }
   await act('sync');
+  const syncLine = await html.getAttribute('data-prompt-copy');
   tag.setSharedPluginData('ds_loop', 'inspection', JSON.stringify(j));
-  await frame.locator('body').evaluate((el) => el.ownerDocument.defaultView.dispatchEvent(new Event('focus')));
-  await act('import');
+  await p.select(variant);
+  await page.evaluate(messages => {
+    for (const m of messages) document.querySelector('iframe').contentWindow.postMessage({ pluginMessage: m }, '*');
+  }, p.posted.splice(0));
+  await frame.locator('[data-key="latest"]').waitFor();
+  assert.equal(tag.getSharedPluginData('ds_loop', 'inspection'), '');
+  await assert.rejects(resolveRun(syncLine), /fresh prompt/);
   await frame.locator('[data-key="latest"] summary').click();
   await frame.locator('.screen').evaluate((el) => (el.scrollTop = 0));
   await shot('after');
@@ -263,7 +304,7 @@ try {
   });
   tag.setSharedPluginData('ds_loop', 'inspection', JSON.stringify(longer));
   await frame.locator('body').evaluate((el) => el.ownerDocument.defaultView.dispatchEvent(new Event('focus')));
-  await act('import');
+
   const lastItem = frame.locator('[data-key="finding-6"]');
   await lastItem.locator('> summary').click();
   await lastItem.locator('.ps-options').waitFor();
@@ -292,18 +333,22 @@ try {
   await shot('comparison');
   await frame.locator('[data-compare]').selectOption('1');
   await frame.getByText('Not present').waitFor();
+  const board = add(w, node('7:4', 'FRAME', 'Tag plan', w.page));
+  board.setSharedPluginData('ds_loop', 'board', JSON.stringify({v:1, sourceNodeId:tag.id, draftNodeId:old.id, updatedAt:i.at}));
   writeDraft('TagV2');
   await refresh();
   await mode('scratch');
   await mode('draft');
   await frame.getByText('Compare changes', { exact: true }).waitFor();
+  await frame.locator('[data-node="7:4"]').first().waitFor();
   await shot('before-compare');
   await frame.getByText('Compare changes', { exact: true }).click();
   await frame.locator('.foot [data-action="copy-code-prompt"]:enabled').waitFor();
   await shot('ready');
+  await html.evaluate(el => delete el.dataset.promptCopy);
   await frame.locator('.foot [data-action="copy-code-prompt"]').click();
   await shot('code');
-  assert.ok((await frame.locator('[data-prompt]').inputValue()).includes('Verified product target: ui/TagV2.tsx#TagV2'));
+  assert.ok((await readRun('code')).includes('Verified product target: ui/TagV2.tsx#TagV2'));
   await frame.locator('.ps-nav [data-route="Passport"]').click();
   tag.setSharedPluginData('ds_loop', 'inspection', JSON.stringify(i));
   await refresh();
@@ -321,9 +366,14 @@ try {
   assert.equal(pass().decisions[0].choice, 'keep');
   await shot('recovered');
   assert.equal(tag.getSharedPluginData('ds_loop', 'inspection'), '');
+  await html.evaluate(el => { el.ownerDocument.execCommand = () => false; });
+  await frame.locator('[data-action="pass-audit"]').click();
+  const manualCopy = frame.locator('.passport > textarea[readonly]');
+  await manualCopy.waitFor();
+  assert.match(await manualCopy.inputValue(), /^\[ds-loop v1 · run audit-/);
   assert.deepEqual(errors, []);
   console.log(
-    'Both bundles passed, including import, saved decisions, sync prompt, verification import, report, navigation'
+    'Both bundles and skill reader passed, including short runs, stale rejection, auto-import, JSON, clipboard and size fallback'
   );
 } finally {
   await browser.close();

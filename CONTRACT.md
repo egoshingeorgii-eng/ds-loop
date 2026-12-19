@@ -14,6 +14,7 @@ namespace: "ds_loop"
 
 | Key        | Lives on                                    | Written by                    | Read by        |
 | ---------- | ------------------------------------------- | ----------------------------- | -------------- |
+| `run` | source component or placement node (§5) | plugin | agent |
 | `passport` | local component or set (§6) | plugin | both |
 | `inspection` | same component or set (§6) | agent, cleared on import | both |
 | `profile`  | `figma.root` (the file)                      | plugin (first run); agent may correct | both |
@@ -448,6 +449,45 @@ What the designer asked for, written by the plugin as they write it (and on
 Plain text the person copies and pastes to the agent. `{{…}}` are filled by
 the plugin; a missing value becomes `—`. All start with `[ds-loop v1 · …]` so
 the skill recognises them.
+
+### Optional short handoff — still v: 1
+
+```text
+[ds-loop v1 · run <id>] https://www.figma.com/design/<fileKey>?node-id=3-10
+```
+
+Store one JSON string under `ds_loop/run` on the local source component
+or set, including for code copied from a separate draft. Create uses the
+placement section, empty frame or page. Leave §4a `request` independent.
+
+```jsonc
+{
+  "v": 1, "id": "audit-0123456789abcdef", "kind": "audit",
+  "fileKey": "DsLoopExample", "nodeId": "3:10", "revision": "",
+  "prompt": "[ds-loop v1 · audit]\n…" // complete legacy prompt, verbatim
+}
+```
+
+Each copy replaces this slot with a fresh kind-prefixed random ID.
+Kinds are audit (including prepare-sync), sync, verify, plan and code.
+Revision is the exact source passport revision, empty when absent.
+The skill resolves the pasted link with use_figma, checks identity,
+version, header and current revision before dispatch and before writes,
+and asks for a fresh prompt on mismatch. Shared data is public to plugins
+and editable. IDs are freshness checks only. Never include secrets.
+Reports and manual JSON conversion remain direct clipboard text.
+
+[Figma limits each entry](https://developers.figma.com/docs/plugins/api/properties/nodes-setsharedplugindata/)
+to 100 kB including namespace, key and serialized value. Count UTF-8
+bytes. Only copy the link after exact readback. On overflow or storage
+failure offer the full prompt without truncation. All previous long
+headers and formats remain valid.
+
+On open, selection and refresh, show §3 results and merge a valid §6
+inspection on the selected local anchor using the same checks as manual
+import. Preserve pending data on error or unsaved decisions. Clear it
+only after confirming the passport write. Manual import and pasted JSON
+remain available as recovery paths.
 
 ### Prompt: plan
 

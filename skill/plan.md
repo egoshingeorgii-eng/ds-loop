@@ -1,5 +1,10 @@
 # Plan — `[ds-loop v1 · plan]` (and the old `· draft`)
 
+For a short run, resolve it via SKILL.md before step 1. Repeat readRun
+before mutations, including the board write. On a mismatch stop and ask
+for a fresh prompt. A Create run links to the placement node and has no
+source. Leave the plugin's run record intact.
+
 Rebuild the designer's component under the exact output name in the prompt, write
 `draft` + `mapping` + `states` on it, and put a plan board beside it. Data shapes:
 CONTRACT §3 (`draft`, `mapping`, `board`), §3a (`states`) and §4a (`request`).

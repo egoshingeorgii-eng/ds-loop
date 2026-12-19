@@ -24,12 +24,12 @@ code, and lets you choose which changes to sync.
 *Screenshots show the DS Loop plugin running with a synthetic Tag component and example audit data.*
 
 1. Select a local component and **Copy audit prompt**. Run it with your agent
-   in the product repo, then import its findings. You can start before library setup.
+   in the product repo, then return to Passport to see the findings. You can start before library setup.
 2. Review the evidence and save your decisions. In this example, the designer
    syncs the copy behavior, paired tags and usage examples, and keeps the
    existing Figma focus ring.
 3. **Copy sync prompt** sends the approved changes to your agent for an update
-   in Figma. Import the verification to see what was fixed and what still needs
+   in Figma. Open Passport to see what was fixed and what still needs
    a decision or a follow-up check. Passport also keeps recent history and can
    copy a Markdown report.
 
@@ -101,10 +101,18 @@ Use **Create** to start a new component from the configured base library.
 git clone https://github.com/egoshingeorgii-eng/ds-loop.git ~/Documents/GitHub/ds-loop
 ```
 
-Keep that path: every prompt tells the agent to read
-`~/Documents/GitHub/ds-loop/skill/SKILL.md`, and the skill runs its tools from
-there. Nothing needs to be installed; the built plugin is committed in
-`plugin/dist/`.
+Keep this path for the skill's tools. The built plugin is committed in
+`plugin/dist/`. For short prompts, make the [DS Loop skill](skill/SKILL.md)
+available to your agent. In Claude Code you can link it once:
+
+```bash
+mkdir -p ~/.claude/skills
+ln -s ~/Documents/GitHub/ds-loop/skill ~/.claude/skills/ds-loop
+```
+
+The plugin copies one line with a Figma link. Copying again on the same
+anchor replaces the previous request. If the agent cannot resolve the
+link, expand the prompt preview and copy the full text.
 
 ### 2. Load the plugin in Figma
 
@@ -218,7 +226,7 @@ DS Loop has no server, no analytics and no telemetry. What goes where:
 | The file key (when Figma doesn't give it) | The plugin's private data on the file | No |
 | Base-library sources (shadcn registry, `.d.ts` files, version lookups) | `figma.clientStorage` cache on your machine | The plugin **fetches** them from the public hosts in `plugin/manifest.json`; only public package names and versions are sent |
 | A `package.json` you drop | Read in the plugin, never uploaded | A pasted GitHub link is fetched from `raw.githubusercontent.com` without credentials, so only public files work |
-| Prompts | Your clipboard | Only when **you** paste them into an agent |
+| Latest full prompt | Shared Figma data on the source or Create destination | Visible to file editors and other plugins. The clipboard normally contains only a run ID and link. |
 | `tools/gather.mjs` output: your component's source, usage census, fetched sources | `.cache/` in this repo (git-ignored) | No |
 | Screenshots, Storybook builds | `$TMPDIR` and `.scratch/` in the product repo, `skill/test-run/` here (git-ignored) | No |
 | `skill/local.md`: your paths, commands, file keys | This repo, git-ignored | No |

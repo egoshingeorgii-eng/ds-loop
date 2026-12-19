@@ -33,6 +33,7 @@ export type SelectionInfo =
       readonly variantCount: number;
       readonly passport?: Passport;
       readonly pendingAt?: string;
+      readonly imported?: boolean;
       readonly passportError?: string;
       readonly invalidInspection?: boolean;
       readonly evidenceNode?: string;
@@ -46,7 +47,7 @@ export type SelectionInfo =
       readonly request: RequestRecord | undefined;
       /** Set when the selection is itself a v2: whose v2 it is. */
       /** `request`: the source's saved "What I want", so the v2's screen can build the code prompt from it. */
-      readonly draftOf: { readonly unavailable?: boolean; readonly product?: import('./rebuild.ts').Product; readonly nodeId: string; readonly name: string; readonly request: RequestRecord | undefined } | undefined;
+      readonly draftOf: { readonly revision?: string; readonly unavailable?: boolean; readonly product?: import('./rebuild.ts').Product; readonly nodeId: string; readonly name: string; readonly request: RequestRecord | undefined } | undefined;
     }
   /** A plan board (frame with `board` data) is selected. */
   | {
@@ -88,6 +89,7 @@ export interface Comparison {
 }
 
 export type MainToUi =
+  | { type: 'run-result'; id: string; error?: string; fallback?: boolean }
   | Comparison
   | { type: 'passport-result'; nodeId: string; error?: string }
   | {
@@ -122,6 +124,8 @@ export type MainToUi =
   | { readonly type: 'cache-value'; readonly id: number; readonly value: unknown };
 
 export type UiToMain =
+  | { type: 'save-run'; run: import('./run.ts').Run }
+  | { type: 'protect-review'; nodeId: string; dirty: boolean }
   | { type: 'compare'; source: string; draft: string; index: number }
   | { type: 'save-passport'; nodeId: string; revision: string; importAt?: string; pasted?: string; decisions: Decision[] }
   | { readonly type: 'ready' }

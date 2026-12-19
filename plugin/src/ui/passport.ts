@@ -18,6 +18,7 @@ export interface Editor {
   decisions: Decision[];
   message?: string;
   output?: string;
+  fullPrompt?: string;
   busy?: boolean;
   confirming?: boolean;
   showResults?: boolean;
@@ -244,7 +245,7 @@ function overview(p: Passport) {
   </details>`;
 }
 
-export function renderPassport(sel: Component, editor: Editor, fileInput: string, draftStates?: States) {
+export function renderPassport(sel: Component, editor: Editor, fileInput: string, draftStates?: States, rebuildLink = '') {
   const p = sel.passport,
     hasEdits = dirty(editor, p);
   const stop = !!(editor.busy || fileInput || sel.remote);
@@ -270,19 +271,19 @@ export function renderPassport(sel: Component, editor: Editor, fileInput: string
       <p class="caption">JSON imports findings into this component’s passport. A text reply can be converted in the same chat. No design layers change.</p>
       ${editor.pasteError ? '<p role="alert">' + e(editor.pasteError) + '</p>' : ''}
       ${editor.message ? '<p role="status">' + e(editor.message) + '</p>' : ''}
-      ${editor.output ? '<textarea readonly class="want-text" rows="4">' + e(editor.output) + '</textarea>' : ''}
+      ${editor.output ? '<textarea data-prompt readonly class="want-text" rows="4">' + e(editor.output) + '</textarea>' : ''}
     </div><div class="foot ps-foot">${action}</div>`;
   }
   const status =
-    editor.message && !editor.output && !sel.pendingAt && !sel.invalidInspection ? '<p role="status">' + e(editor.message) + '</p>' : '';
+    editor.message && (!sel.pendingAt || !editor.waiting) && (!sel.invalidInspection || editor.waiting === 'audit') ? '<p role="status">' + e(editor.message) + '</p>' : '';
   const error = sel.passportError && !(sel.invalidInspection && editor.waiting === 'audit') ? '<p role="alert">' + e(sel.passportError) + '</p>' : '';
   const output = editor.output
-    ? '<textarea readonly class="want-text" rows="4">' + e(editor.output) + '</textarea>'
+    ? '<textarea data-prompt readonly class="want-text" rows="4">' + e(editor.output) + '</textarea>'
     : '';
   const panel = (
     body: string,
     foot: string
-  ) => `<div class="screen passport">${intro}${fileInput}${error}${body}${output}</div>
+  ) => `<div class="screen passport">${intro}${reviewing || !p && !editor.waiting ? rebuildLink : ''}${fileInput}${error}${body}${output}</div>
     <div class="foot ps-foot">${back}${status}${foot}</div>`;
   if (sel.pendingAt)
     return panel(
@@ -295,13 +296,14 @@ export function renderPassport(sel: Component, editor: Editor, fileInput: string
       btn('audit', 'Copy new audit prompt', true, stop));
   if (editor.waiting)
     return panel(
-      `<div class="group"><b>${editor.waiting === 'sync' ? 'Sync prompt' : editor.waiting === 'verify' ? 'Follow-up prompt' : editor.waiting === 'prepare' ? 'Prepare sync' : 'Audit prompt'} · Waiting for results</b><p>Send the prompt in your product repo. Paste the reply here when it’s ready.</p></div>` +
-        '<p class="caption">Saved directly in Figma? The result appears when you return to the plugin.</p>' +
+      `<div class="group"><b>${editor.waiting === 'sync' ? 'Sync prompt' : editor.waiting === 'verify' ? 'Follow-up prompt' : editor.waiting === 'prepare' ? 'Prepare sync' : 'Audit prompt'} · Waiting for results</b><p>Send the prompt to your agent in the product repo. Results appear here automatically.</p></div>` +
+        '<p class="caption">If the agent returns JSON, choose Paste agent result.</p>' +
+        (editor.fullPrompt ? '<details data-key="full-prompt"><summary>View full prompt</summary><textarea data-prompt readonly rows="6" class="want-text">' + e(editor.fullPrompt) + '</textarea></details>' : '') +
         '<div class="row">' +
         btn(editor.waiting, 'Copy prompt again') +
         btn('refresh', 'Check Figma') +
         '</div>',
-      btn('cancel', 'Back') + btn('paste', 'Paste agent result', true, stop)
+      btn('cancel', 'Back') + btn('paste', 'Paste agent result', false, stop)
     );
   const context = `<label for="ps-context">Audit context · optional</label>
     <textarea id="ps-context" class="want-text" data-field="passContext" rows="4" placeholder="Task, design links or areas to check…">${e(editor.context)}</textarea>

@@ -12,6 +12,7 @@ export const Keys = {
   mapping: 'mapping',
   board: 'board',
   request: 'request',
+  run: 'run',
   /** Dropped from the flow (CONTRACT §4); kept so the name stays reserved. */
   answers: 'answers',
 } as const;

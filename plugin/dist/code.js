@@ -32,6 +32,7 @@
     mapping: "mapping",
     board: "board",
     request: "request",
+    run: "run",
     /** Dropped from the flow (CONTRACT §4); kept so the name stays reserved. */
     answers: "answers"
   };
@@ -107,6 +108,17 @@
 
   // src/shared/readBase.ts
   var RESOLVE_TTL_MS = 24 * 60 * 60 * 1e3;
+
+  // src/shared/run.ts
+  function fitsEntry(key, json) {
+    let bytes = NAMESPACE.length + key.length;
+    for (const ch of json) {
+      const cp = ch.codePointAt(0);
+      bytes += cp < 128 ? 1 : cp < 2048 ? 2 : cp < 65536 ? 3 : 4;
+      if (bytes > 1e5) return false;
+    }
+    return true;
+  }
 
   // src/shared/passport.ts
   var areas = [
@@ -573,27 +585,76 @@
     return { passport, pendingAt: i == null ? void 0 : i.at };
   }
   async function savePassport(msg) {
-    var _a, _b;
+    var _a;
     const n = await figma.getNodeByIdAsync(msg.nodeId);
     if (!n || n.type !== "COMPONENT" && n.type !== "COMPONENT_SET" || n.remote || lastSelection.kind !== "component" || lastSelection.nodeId !== n.id)
       throw Error("Select the original local component.");
-    const { passport, pendingAt, passportError, invalidInspection } = passportInfo(n);
+    const info = passportInfo(n);
+    const { passport, pendingAt, passportError, invalidInspection } = info;
     const replacingInvalid = invalidInspection && msg.pasted !== void 0;
     if (passportError && !replacingInvalid || ((_a = passport == null ? void 0 : passport.revision) != null ? _a : "") !== msg.revision || pendingAt !== msg.importAt)
       throw Error(passportError || "Results changed. Refresh before saving.");
+    persistPassport(n, info, msg.decisions, msg.pasted);
+  }
+  function persistPassport(n, info, decisions, pasted) {
+    var _a, _b;
+    const { passport, pendingAt, invalidInspection } = info;
+    const replacingInvalid = invalidInspection && pasted !== void 0;
     const revision = Date.now().toString(36) + "-" + Math.random().toString(36).slice(2);
-    if (pendingAt && msg.pasted !== void 0) throw Error("A result is already waiting. Refresh first.");
-    const incoming = msg.pasted !== void 0 ? pastedInspection(msg.pasted, (_b = fileInfo().fileKey) != null ? _b : "", n.id, msg.revision) : pendingAt ? parseStored(n.getSharedPluginData(NAMESPACE, Keys.inspection)) : void 0;
-    const next = incoming ? mergeInspection(passport, incoming, revision) : review(passport, msg.decisions, revision);
+    if (pendingAt && pasted !== void 0) throw Error("A result is already waiting. Refresh first.");
+    const incoming = pasted !== void 0 ? pastedInspection(pasted, (_a = fileInfo().fileKey) != null ? _a : "", n.id, (_b = passport == null ? void 0 : passport.revision) != null ? _b : "") : pendingAt ? parseStored(n.getSharedPluginData(NAMESPACE, Keys.inspection)) : void 0;
+    const next = incoming ? mergeInspection(passport, incoming, revision) : review(passport, decisions, revision);
     const data = JSON.stringify(next);
+    if (!fitsEntry(Keys.passport, data)) throw Error("Passport exceeds 100 kB. Ask for a more compact inspection.");
     n.setSharedPluginData(NAMESPACE, Keys.passport, data);
     if (n.getSharedPluginData(NAMESPACE, Keys.passport) !== data) throw Error("Could not confirm the saved passport.");
     if (pendingAt || replacingInvalid) n.setSharedPluginData(NAMESPACE, Keys.inspection, "");
   }
+  var editing = /* @__PURE__ */ new Set();
+  function importPending(n) {
+    const info = passportInfo(n);
+    if (!info.pendingAt || n.remote || editing.has(n.id)) return info;
+    try {
+      persistPassport(n, info, []);
+      return __spreadProps(__spreadValues({}, passportInfo(n)), { imported: true });
+    } catch (err) {
+      return __spreadProps(__spreadValues({}, info), { passportError: String(err) });
+    }
+  }
+  var publishSeq = 0;
+  async function saveRun(run) {
+    var _a, _b, _c, _d;
+    const ticket = ++publishSeq;
+    const seq = selectionSeq;
+    const n = await figma.getNodeByIdAsync(run.nodeId).catch(() => null);
+    if (ticket !== publishSeq) return;
+    const sel = lastSelection;
+    const stale = () => post({ type: "run-result", id: run.id, error: "Selection or results changed. Refresh and copy again." });
+    if (seq !== selectionSeq || !n || run.fileKey !== fileInfo().fileKey || run.v !== 1 || !run.prompt.startsWith("[ds-loop v1 \xB7 " + run.kind + "]\n")) return stale();
+    if (n.type === "COMPONENT" || n.type === "COMPONENT_SET") {
+      if (n.remote || sel.kind !== "component" || (run.kind === "code" ? (_b = (_a = sel.draftOf) == null ? void 0 : _a.nodeId) != null ? _b : sel.nodeId : sel.nodeId) !== n.id) return stale();
+      const info = passportInfo(n);
+      if (((_d = (_c = info.passport) == null ? void 0 : _c.revision) != null ? _d : "") !== run.revision || info.pendingAt || info.passportError && !(info.invalidInspection && run.kind === "audit")) return stale();
+    } else if (run.kind !== "plan" || run.revision !== "" || !(n.id === figma.currentPage.id || sel.kind === "place" && n.id === sel.nodeId)) return stale();
+    const previous = parseStored(n.getSharedPluginData(NAMESPACE, Keys.run));
+    if ((previous == null ? void 0 : previous.v) && previous.v > 1) {
+      post({ type: "run-result", id: run.id, error: "Update DS Loop to use this newer request." });
+      return;
+    }
+    const data = JSON.stringify(run);
+    try {
+      if (!fitsEntry(Keys.run, data)) throw Error("Request exceeds 100 kB.");
+      n.setSharedPluginData(NAMESPACE, Keys.run, data);
+      if (n.getSharedPluginData(NAMESPACE, Keys.run) !== data) throw Error("Could not confirm the request.");
+      post({ type: "run-result", id: run.id });
+    } catch (err) {
+      post({ type: "run-result", id: run.id, fallback: true, error: String(err) });
+    }
+  }
   var evidence;
   var navigating = false;
-  async function describeSelection() {
-    var _a, _b, _c;
+  async function describeSelection(seq) {
+    var _a, _b, _c, _d;
     const selected = figma.currentPage.selection;
     if (evidence && (selected.length !== 1 || ((_a = selected[0]) == null ? void 0 : _a.id) !== evidence.nodeId || evidence.anchor.removed)) evidence = void 0;
     const selection = evidence ? [evidence.anchor] : selected;
@@ -631,7 +692,7 @@
     return __spreadProps(__spreadValues({
       kind: "component",
       nodeId: only.id
-    }, passportInfo(only)), {
+    }, seq === selectionSeq ? importPending(only) : passportInfo(only)), {
       remote: !!only.remote,
       legacyStates: validStates(legacy) ? legacy : void 0,
       name: only.name,
@@ -646,6 +707,7 @@
       // A component built new from the base (sourceNodeId "") is the designer's own from now on.
       // A v2 record on the component itself (sourceNodeId = its own id) is not a v2: findDraft reports "same".
       draftOf: draftSource ? {
+        revision: (_d = sourceInfo == null ? void 0 : sourceInfo.passport) == null ? void 0 : _d.revision,
         product: auditedProduct(sourceInfo == null ? void 0 : sourceInfo.passport),
         unavailable: !sourceInfo || !!sourceInfo.passportError || !!sourceInfo.pendingAt,
         nodeId: draftSource.sourceNodeId,
@@ -664,8 +726,8 @@
         const draft = readDraftRecord((_a = v2 == null ? void 0 : v2.getSharedPluginData(NAMESPACE, Keys.draft)) != null ? _a : "");
         const sourceNodeId = board.sourceNodeId || (draft == null ? void 0 : draft.sourceNodeId) || "";
         const source = sourceNodeId === "" ? null : await figma.getNodeByIdAsync(sourceNodeId);
-        const sourceName = (draft == null ? void 0 : draft.sourceName) || (source == null ? void 0 : source.name) || "the component";
-        return { kind: "board", nodeId: n.id, name: n.name, sourceNodeId, sourceName };
+        const sourceName = (draft == null ? void 0 : draft.sourceName) || (source == null ? void 0 : source.name) || (v2 == null ? void 0 : v2.name) || "the component";
+        return { kind: "board", nodeId: n.id, name: n.name, sourceNodeId: sourceNodeId || (draft ? board.draftNodeId : ""), sourceName };
       }
       n = n.parent;
     }
@@ -727,6 +789,7 @@
     const v2Summary = lookup.kind === "found" ? await summaryOf(lookup.nodeId) : void 0;
     const legacy = lookup.kind === "found" ? await figma.getNodeByIdAsync(lookup.nodeId) : void 0;
     const states = parseStored((_c = legacy == null ? void 0 : legacy.getSharedPluginData(NAMESPACE, Keys.states)) != null ? _c : "");
+    if (selection !== lastSelection) return;
     post({
       type: "draft",
       sourceNodeId,
@@ -827,7 +890,7 @@
       return;
     }
     const seq = ++selectionSeq;
-    const selection = await describeSelection();
+    const selection = await describeSelection(seq);
     if (seq !== selectionSeq) return;
     lastSelection = selection;
     sendProfileIfChanged();
@@ -848,7 +911,7 @@
     if (nodeTimer !== void 0) clearTimeout(nodeTimer);
     nodeTimer = setTimeout(() => {
       nodeTimer = void 0;
-      void sendDraft(lastSelection);
+      void sendSelection();
     }, 700);
   };
   var watchedPage = figma.currentPage;
@@ -872,6 +935,13 @@
   figma.ui.onmessage = async (msg) => {
     var _a, _b, _c, _d, _e, _f, _g;
     switch (msg.type) {
+      case "protect-review":
+        if (msg.dirty) editing.add(msg.nodeId);
+        else editing.delete(msg.nodeId);
+        return;
+      case "save-run":
+        await saveRun(msg.run);
+        return;
       case "save-passport": {
         try {
           await savePassport(msg);
@@ -883,7 +953,12 @@
         return;
       }
       case "ready": {
-        const selection = await describeSelection();
+        let seq = ++selectionSeq;
+        let selection = await describeSelection(seq);
+        while (seq !== selectionSeq) {
+          seq = selectionSeq;
+          selection = await describeSelection(seq);
+        }
         lastSelection = selection;
         sentProfile = figma.root.getSharedPluginData(NAMESPACE, Keys.profile);
         post({ type: "init", profile: readProfile(), selection, fileName: figma.root.name, file: fileInfo() });
@@ -906,7 +981,11 @@
       case "save-request": {
         const node2 = await figma.getNodeByIdAsync(msg.nodeId);
         if (node2 !== null && (node2.type === "COMPONENT_SET" || node2.type === "COMPONENT")) {
-          node2.setSharedPluginData(NAMESPACE, Keys.request, JSON.stringify(msg.record));
+          try {
+            node2.setSharedPluginData(NAMESPACE, Keys.request, JSON.stringify(msg.record));
+          } catch (e) {
+            figma.notify("Could not save the brief in Figma.", { error: true });
+          }
         }
         return;
       }

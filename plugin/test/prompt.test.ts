@@ -1,3 +1,5 @@
+import { fitsEntry, shortPrompt, type Run } from '../src/shared/run.ts';
+import { runInNewContext } from 'node:vm';
 // "Prompt: plan" (CONTRACT §5). Snapshot built from the synthetic Sample DS
 // (test/sampleDs.ts) + the real Base UI sources (fixtures):
 // test/snapshots/plan-prompt-ds-popover.txt — rewrite it with
@@ -270,4 +272,35 @@ test('result: a new v2 by default (old records too), the existing one when chose
   // The Figma half is the same: the v2 is still built beside the designer's component.
   const strip = (p: string) => p.split('\n').filter((l) => !l.startsWith('Result: ')).join('\n');
   assert.equal(strip(existing), strip(v2));
+});
+
+test('short handoff keeps the full plan off the clipboard and rejects stale or unrelated runs', async () => {
+  const prompt = await readFile(SNAPSHOT, 'utf8');
+  const run: Run = { v: 1, id: 'plan-123', kind: 'plan', prompt, nodeId: DS_SOURCE.nodeId, fileKey: DS_FILE_KEY, revision: '' };
+  const line = shortPrompt(run);
+  assert.equal(line, '[ds-loop v1 · run plan-123] ' + nodeUrl(DS_FILE_KEY, DS_SOURCE.nodeId));
+  const data = { run: JSON.stringify(run), passport: '' };
+  const node = { id: run.nodeId, type: 'COMPONENT_SET', getSharedPluginData: (_: string, key: keyof typeof data) => data[key] };
+  const resolve = runInNewContext(await readFile(new URL('../../skill/read-run.js', import.meta.url), 'utf8') + '\nreadRun', {
+    figma: { getNodeByIdAsync: async () => node, fileKey: DS_FILE_KEY },
+  });
+  assert.equal((await resolve(line)).prompt, prompt);
+  for (const patch of [{ id: 'plan-456' }, { revision: 'changed' }, { kind: 'code' }, { v: 2 },
+    { fileKey: 'OtherFile' }, { nodeId: '9:9' }, { prompt: '[ds-loop v1 · sync]\n' }]) {
+    data.run = JSON.stringify({ ...run, ...patch });
+    await assert.rejects(resolve(line), /fresh prompt/);
+  }
+  data.run = JSON.stringify(run);
+  data.passport = JSON.stringify({ v: 1, revision: 'changed', inspection: { nodeId: run.nodeId, fileKey: DS_FILE_KEY } });
+  await assert.rejects(resolve(line), /fresh prompt/);
+  data.run = '';
+  await assert.rejects(resolve(line), /fresh prompt/);
+});
+
+test('entry size includes namespace, key and UTF-8 JSON bytes', () => {
+  const value = JSON.stringify('😀я'.repeat(16664) + 'abcd');
+  assert.equal(Buffer.byteLength('ds_looprun' + value), 100000);
+  assert.ok(fitsEntry('run', value));
+  assert.ok(!fitsEntry('run', value + ' '));
+  assert.ok(!fitsEntry('passport', value));
 });
