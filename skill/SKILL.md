@@ -10,7 +10,7 @@ file for its header:
 
 | Header | Read |
 | --- | --- |
-| `[ds-loop v1 · audit]`, `[ds-loop v1 · sync]`, `[ds-loop v1 · verify]` | [`passport.md`](passport.md) only. These have their own scope and rules. |
+| `[ds-loop v1 · audit]`, `[ds-loop v1 · sync]`, `[ds-loop v1 · verify]` | [`passport.md`](passport.md). These have their own scope and rules. |
 | `[ds-loop v1 · plan]` | [`plan.md`](plan.md) |
 | `[ds-loop v1 · draft]` | [`plan.md`](plan.md) — the plugin's old prompt: "What I want" `—`, no references; its "Only what the base has" line no longer applies |
 | `[ds-loop v1 · code]` | [`code.md`](code.md) |
@@ -51,6 +51,10 @@ With `Result: update the existing one`, both halves also use
 `../tools/api-surface.mjs`: the plan lists ours' API (`plan.md` step 9a), the
 code run diffs it against where its branch started (`code.md` "Update the
 existing one").
+
+**Optional Storybook MCP.** Passport and Code check the product's existing
+Storybook setup and follow [the shared workflow](storybook-mcp.md) for
+component docs, story lookup and tests. Both report `Storybook MCP` status.
 
 **Optional: Figma Console MCP.** When the `figma-console` MCP server is
 connected, both halves call its ready-made audits instead of rebuilding them:

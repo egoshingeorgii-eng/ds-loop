@@ -197,6 +197,10 @@ On the agreed branch:
   folded into one exported part (`SelectV2Content` = `Portal` +
   `Positioner` + `Popup`, positioner props picked onto it). No neighbour on
   this base → follow the base's shadcn file and say so.
+- **Storybook**: detect the integration in the active checkout using
+  [the Storybook MCP workflow](storybook-mcp.md). Use `docs-list`, `docs-show`
+  and `stories-find-by-component` to find the current component and story
+  files before editing. Keep the results for step 5.
 
 References are evidence: when one disagrees with "What I want" or the
 mapping, the request and the mapping win; the report names the conflict.
@@ -325,35 +329,60 @@ works (e.g. `apps/storybook/src/stories/Components/<Name>/`):
 Overlays (tooltip, popover, menu) render **open** in every story (controlled
 `open`), each in its own `Wrapper` with room on its `side`.
 
+After editing, use `stories-changed` or the changed files to collect affected
+stories. Include the target's new and updated stories. Run the relevant
+stories and configured accessibility checks through MCP `test-run` or, if
+unavailable, the configured Vitest addon from the terminal. Use the project's
+scoped test command or the Storybook Vitest project and story filters from the
+[shared workflow](storybook-mcp.md#find-and-check-stories). Refresh the checks
+if a later fix changes their inputs.
+
 Done when every variant and extension is on a page, the page links to the
 v2, and five places (or all there are) are in context with app, file and
 count in their hints.
 
 ## 5a. States — fill the Code and Storybook columns
 
-From what you wrote, not from the plan: for each `states` row, `code` = `ok`
-with the class, data attribute or base part that does it (`ref`
-"aria-invalid:border-destructive", "Select.Root (base)"), or `gap` (+ `ref`
-why); `storybook` = `ok` with the block that shows it (`ref` "Skeleton ·
-State", "Examples · 3 · Long text"), or `gap` / `n/a` (`n/a` for keys no
-story drives). A state you added (the base has it, the plan missed it) → a
-new row with its `source` and `ref`; never drop a row. `codeFrom` =
-`repo:<the new file>`.
+Use the final implementation and Storybook results for each `states` row
+(CONTRACT §3a).
 
-`verified` = `{ commit, at }`: `commit` is `git rev-parse --short HEAD`
-**after** the component is committed on its branch (step 2); not committed
-yet → write the record without `verified` now, and add `verified` in the
-same way right after the commit the designer OKs. One `use_figma` (prelude
-first): `H.set(v2, 'states', record)`, then refresh only the board's card —
+- Set `code` to `ok` with the class, data attribute or base part in `ref`,
+  or `gap` with the reason.
+- Set `storybook` to `ok` only when a story that exercises the row passed
+  MCP `test-run` or the fallback Vitest CLI run. Include the story ID, block
+  and method (`mcp test-run` or `vitest cli`) in `ref`. Use `gap` for a
+  confirmed missing or broken case and `n/a` when the row is inapplicable.
+  Omit `storybook` for unknown runtime results and list source-only evidence
+  separately in the report.
+- If neither MCP `test-run` nor the Vitest addon is available, omit the
+  Storybook cells. Report why `verified` is unavailable for this project and
+  give the [setup commands](storybook-mcp.md#find-and-check-stories).
+- Keep stable rows and add newly discovered states with their `source` and
+  `ref`. Set `codeFrom` to `repo:<the new file>`.
+
+Write after the final checks, including any fixes in steps 6–8a. Add
+`verified: { commit, at }` only when all rows have both cells and the approved
+commit contains the checked files (step 2). Use `git rev-parse --short HEAD`
+after that commit. One `use_figma` (prelude first) sets the record with
+`H.set(v2, 'states', record)` and refreshes only the board's card with
 `H.board({ node: board, keep: true, cards: [H.statesCard(record)] })` — then
-`H.readback(v2Id)` must stay `ok` with `states` a number. No other Figma
-change. Report line: "States: N rows — X in code, Y on Storybook, gaps: …".
+`H.readback(v2Id)` must stay `ok` with `states` a number. Report how many
+rows are covered in code, how many passed story tests, and which have gaps
+or remain unchecked.
 
 ## 6. Screenshots — Figma and Storybook side by side
 
-**Storybook without a running server**: build statically (in the background,
-~1–2 min), shoot with [`story-shots.mjs`](story-shots.mjs), which serves the
-files in-process and stops:
+**Storybook dev server.** Never run `storybook dev` except to connect MCP in
+Code when the addon is configured and an existing server cannot be reused.
+Use only the project's existing Storybook command with dependencies already
+installed. Record the actual port and PID in the report. Stop the server you
+started and confirm it exited before reporting, including on errors. Use the
+static build for screenshots and the fallback build check.
+
+Build Storybook statically (in the background, ~1–2 min) for screenshots
+with or without MCP. This is also the fallback build check. Shoot with
+[`story-shots.mjs`](story-shots.mjs), which serves the files in-process and
+stops:
 
 ```bash
 pnpm --dir <storybook folder> exec storybook build --test --quiet -o "$TMPDIR/ds-loop-sb"
@@ -366,8 +395,6 @@ node ~/Documents/GitHub/ds-loop/skill/story-shots.mjs "$TMPDIR/ds-loop-sb" "$TMP
   to one element (`section >> nth=N` = the N-th `Block`).
 - Chromium can't start in the sandbox (`Permission denied (1100)`): run
   `story-shots.mjs` outside it; the build runs inside.
-- Never `storybook dev`. If you started one (`preview_start`), stop it before
-  the report.
 
 **Figma**: `get_screenshot` on the v2, one per variant group, `maxDimension`
 800; download with `curl -sf -L -o <file> "<url>"`.
@@ -385,8 +412,7 @@ wrapping, arrow side, the extension's place) — the pair, not the two inputs
 separately. A difference is fixed now (rebuild and re-shoot that group once)
 or a `<NAME>_GAPS` line and a report line.
 
-Done when every group has a pair, you looked at each, nothing is left
-running.
+Done when every group has a pair and you looked at each.
 
 ## 7. Format, lint, types — once each
 
@@ -570,6 +596,12 @@ One short message, in the designer's language:
 The **Code Connect** line (step 8) is in the report too — "Code Connect: off
 in the plugin" when the prompt says so.
 
+Include the **Storybook MCP** status line, the story test method and results,
+and any accessibility or source-only state evidence. If runtime checks
+were unavailable, include the fallback build result and the reason §5a
+left `verified` unset. Include the port and PID if you started a dev server
+under §6.
+
 Then ask for the next step: commit on this branch (with OK), change
 something, or swap an in-context place.
 
@@ -636,10 +668,9 @@ mapping), post them in chat and wait for the OK before writing.
    the file lives: a finding that says ours re-implements a component with its
    own name is noise — name it, don't fix it.
 
-**States (step 5a).** Re-verify every row against the updated file, not the
-old one: a row `ok` before stays `ok` only if its class, attribute or base
-part is still there. `codeFrom` = `repo:<ours path>`; `verified {commit, at}`
-after the commit on `ds/<type-kebab>-update`, as in step 5a.
+**States (step 5a).** Recheck every row against the updated file and final
+story test results. Set `codeFrom` to `repo:<ours path>` and apply step 5a's
+conditions for `verified` after the commit on `ds/<type-kebab>-update`.
 
 **Code Connect (step 8).** Skipped when the prompt says `Code Connect off`
 (step 8's first rule). Otherwise update the existing template of ours (step 3's

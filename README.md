@@ -174,21 +174,16 @@ Plan and Code read sources at the version in the
 lockfile, never write to the designer's component, never create Figma
 files, and ask instead of inventing a convention it could not find.
 
-## Optional: Figma Console MCP
+## Optional integrations
 
-For additional checks in Plan and Code, if
-[Figma Console MCP](https://github.com/southleft/figma-console-mcp) (MIT) is
-connected as the `figma-console` server, the agent calls its ready-made checks;
-without it nothing changes.
-
-| Run | Check | What the designer sees |
+| Integration | Runs | What it adds |
 | --- | --- | --- |
-| Plan | `figma_audit_adherence` on the v2, read-only | A **Console findings** card on the plan board: values not bound to variables, hand-built look-alikes of library components. Nothing is fixed for you; each line is yours to decide. |
-| Code | `figma_audit_code_adherence` on the files the run wrote | Errors (hardcoded colors and spacing, unknown tokens, hand-built copies of existing components) are fixed before the report, at most two rounds. The report lists the warnings with the score and pass/fail. |
+| [Figma Console MCP](https://github.com/southleft/figma-console-mcp) (MIT) | Plan and Code | Plan uses `figma_audit_adherence` to audit the v2 and adds a **Console findings** card. Code uses `figma_audit_code_adherence` on changed files, fixes errors in up to two rounds, and reports the score, pass/fail and warnings. Both checks are read-only in Figma and do not publish Code Connect. When no Console preference is set and the server is disconnected, Plan skips the audit and Code reports the skip. |
+| [Storybook MCP](skill/storybook-mcp.md) (`@storybook/addon-mcp`) | Passport and Code | Finds component docs and stories, identifies stories affected by Code edits, and runs story tests with any configured accessibility checks. Without MCP, discovery uses `git grep` and a configured Vitest addon runs the relevant stories from the terminal. Either runner can verify a Storybook cell. Code keeps `storybook build --test` for screenshots. |
 
-No Console: the plan skips it silently, the code report says "Console
-adherence: skipped (not connected)". Neither check writes to Figma or
-publishes Code Connect.
+To enable Storybook MCP, run `npx storybook add @storybook/addon-mcp` in the
+product's Storybook workspace, then connect your agent to the running
+Storybook. [Storybook setup guide](https://storybook.js.org/docs/ai/reference/mcp-server/)
 
 ## Status and limitations
 
